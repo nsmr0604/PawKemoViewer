@@ -1,10 +1,10 @@
 {
   "repo": {
-    "timestamp": 1795831992000,
+    "timestamp": 1795991403000,
     "version": 20002,
     "name": "PawKemoViewer",
     "icon": "icon.png",
-    "address": "https://nsmr0604.github.io/PawKemoViewer/repo",
+    "address": "https://www.nsmr0604.geek.jp/PawKemoViewer/repo",
     "description": "Self-hosted F-Droid repository for PawKemoViewer."
   },
   "requests": {

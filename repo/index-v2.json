@@ -9,12 +9,12 @@
     "icon": {
       "en-US": {
         "name": "/icons/icon.png",
-        "sha256": "6961af7c1c7f34202b78c265ed65a4557c2ad3673a24bd91399291130f7f407d",
-        "size": 849
+        "sha256": "b3a146c9ff8b079535db1e231dfa99dd96176d82a3185b3dad4e43ac66ec4d3b",
+        "size": 869
       }
     },
-    "address": "https://nsmr0604.github.io/PawKemoViewer/repo",
-    "timestamp": 1795831992000,
+    "address": "https://www.nsmr0604.geek.jp/PawKemoViewer/repo",
+    "timestamp": 1795991403000,
     "categories": {
       "Multimedia": {
         "name": {
