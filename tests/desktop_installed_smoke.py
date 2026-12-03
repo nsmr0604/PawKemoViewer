@@ -9,6 +9,38 @@ import sys
 import time
 
 
+def confirm_age_macos(pid):
+    script = '''
+on run argv
+    set appPID to (item 1 of argv) as integer
+    tell application "System Events"
+        tell (first application process whose unix id is appPID)
+            if not (exists window 1) then return "waiting"
+            repeat with candidateElement in (entire contents of window 1)
+                if role of candidateElement is "AXButton" and name of candidateElement is "18歳以上です" then
+                    click candidateElement
+                    return "confirmed"
+                end if
+            end repeat
+        end tell
+    end tell
+    return "waiting"
+end run
+'''
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        result = subprocess.run(
+            ["osascript", "-e", script, str(pid)], capture_output=True, text=True,
+            encoding="utf-8", timeout=8, check=False,
+        )
+        if result.returncode:
+            raise SystemExit(f"macOS の年齢確認画面を操作できません: {result.stderr.strip()}")
+        if result.stdout.strip() == "confirmed":
+            return
+        time.sleep(1)
+    raise SystemExit("macOS の年齢確認ボタンが見つかりません")
+
+
 def main():
     executable = Path(sys.argv[1])
     env = dict(os.environ)
@@ -36,6 +68,8 @@ def main():
                     check=True,
                     timeout=45,
                 )
+            elif sys.platform == "darwin":
+                confirm_age_macos(app.pid)
             status = None
             while time.monotonic() < deadline and app.poll() is None:
                 if log_path.exists():
