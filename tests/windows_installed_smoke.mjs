@@ -3,17 +3,20 @@ import { setTimeout as sleep } from "node:timers/promises"
 const endpoint = new URL("/json/list", `http://127.0.0.1:${process.argv[2]}`)
 const deadline = Date.now() + 35_000
 let app
+let endpointStatus = "接続前"
 while (!app && Date.now() < deadline) {
   try {
     const response = await fetch(endpoint, { signal: AbortSignal.timeout(1000) })
     const targets = await response.json()
+    endpointStatus = `HTTP ${response.status}, targets=${targets.length}`
     app = targets.find(({ type, url }) => type === "page" && new URL(url).hostname === "tauri.localhost")
-  } catch {
+  } catch (error) {
     // Startup opens the WebView and the DevTools endpoint asynchronously.
+    endpointStatus = error.cause?.code ?? error.name
   }
   if (!app) await sleep(250)
 }
-if (!app) throw new Error("App WebView was not found")
+if (!app) throw new Error(`App WebView was not found (${endpointStatus})`)
 
 const socket = new WebSocket(app.webSocketDebuggerUrl)
 try {

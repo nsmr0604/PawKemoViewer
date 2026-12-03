@@ -45,7 +45,7 @@ def run():
                                 button = find_accessible(desktop, pyatspi.ROLE_PUSH_BUTTON, "18歳以上")
                                 if button:
                                     age_confirmed = button.queryAction().doAction(0)
-                            webview_ready = find_accessible(desktop, pyatspi.ROLE_ENTRY, "投稿を検索") is not None
+                            webview_ready = find_accessible(desktop, pyatspi.ROLE_ENTRY, "検索") is not None
                         except (AttributeError, RuntimeError):
                             pass  # WebKit can replace nodes while the document loads.
                     log = logfile.read_text(errors="replace")

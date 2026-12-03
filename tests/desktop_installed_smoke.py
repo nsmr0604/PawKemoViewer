@@ -16,9 +16,11 @@ on run argv
     tell application "System Events"
         tell (first application process whose unix id is appPID)
             if not (exists window 1) then return "waiting"
-            repeat with candidateElement in (entire contents of window 1)
-                if role of candidateElement is "AXButton" and name of candidateElement is "18歳以上です" then
-                    click candidateElement
+            set candidateElements to get entire contents of window 1
+            repeat with elementRef in candidateElements
+                set candidateElement to contents of elementRef
+                if (role of candidateElement is "AXButton") and (name of candidateElement is "18歳以上です") then
+                    perform action "AXPress" of candidateElement
                     return "confirmed"
                 end if
             end repeat
@@ -42,7 +44,7 @@ end run
 
 
 def main():
-    executable = Path(sys.argv[1])
+    executable = Path(sys.argv[1]).resolve()
     env = dict(os.environ)
     port = None
     if sys.platform == "win32":
@@ -51,6 +53,8 @@ def main():
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
         env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={port}"
+        env.setdefault("WEBVIEW2_USER_DATA_FOLDER", str(executable.parent / "smoke-webview"))
+        env["NO_PROXY"] = ",".join(filter(None, [env.get("NO_PROXY"), "localhost", "127.0.0.1"]))
     else:
         app_data = Path.home() / "Library" / "Application Support"
     log_path = app_data / "com.nsmr0604.pawkemoviewer" / "logs" / "pawchive.log"
@@ -59,7 +63,9 @@ def main():
         rb"RESPONSE method=GET url=https://pawchive\.pw/api/v1/posts[^ ]* "
         rb"status=(\d{3})[^\n]*bytes=([1-9]\d*)"
     )
-    with subprocess.Popen([executable], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as app:
+    with subprocess.Popen(
+        [executable], cwd=executable.parent, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    ) as app:
         try:
             deadline = time.monotonic() + 100
             if port is not None:
@@ -67,6 +73,7 @@ def main():
                     ["node", str(Path(__file__).with_name("windows_installed_smoke.mjs")), str(port)],
                     check=True,
                     timeout=45,
+                    env=env,
                 )
             elif sys.platform == "darwin":
                 confirm_age_macos(app.pid)
