@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -10,8 +11,14 @@ import time
 
 def main():
     executable = Path(sys.argv[1])
+    env = dict(os.environ)
+    port = None
     if sys.platform == "win32":
         app_data = Path(os.environ["APPDATA"])
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={port}"
     else:
         app_data = Path.home() / "Library" / "Application Support"
     log_path = app_data / "com.nsmr0604.pawkemoviewer" / "logs" / "pawchive.log"
@@ -20,9 +27,15 @@ def main():
         rb"RESPONSE method=GET url=https://pawchive\.pw/api/v1/posts[^ ]* "
         rb"status=(\d{3})[^\n]*bytes=([1-9]\d*)"
     )
-    with subprocess.Popen([executable], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as app:
+    with subprocess.Popen([executable], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as app:
         try:
             deadline = time.monotonic() + 100
+            if port is not None:
+                subprocess.run(
+                    ["node", str(Path(__file__).with_name("windows_installed_smoke.mjs")), str(port)],
+                    check=True,
+                    timeout=45,
+                )
             status = None
             while time.monotonic() < deadline and app.poll() is None:
                 if log_path.exists():

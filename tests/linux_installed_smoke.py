@@ -10,14 +10,14 @@ from pathlib import Path
 import pyatspi
 
 
-def has_home_search(node):
+def find_accessible(node, role, name):
     pending = [node]
     while pending:
         item = pending.pop()
-        if item.getRole() == pyatspi.ROLE_ENTRY and "投稿を検索" in (item.name or ""):
-            return True
+        if item.getRole() == role and name in (item.name or ""):
+            return item
         pending.extend(item.getChildAtIndex(index) for index in range(item.childCount))
-    return False
+    return None
 
 
 def run():
@@ -35,11 +35,17 @@ def run():
             try:
                 deadline = time.monotonic() + 90
                 webview_ready = False
+                age_confirmed = False
                 api_status = None
                 while time.monotonic() < deadline and app.poll() is None:
                     if not webview_ready:
                         try:
-                            webview_ready = has_home_search(pyatspi.Registry.getDesktop(0))
+                            desktop = pyatspi.Registry.getDesktop(0)
+                            if not age_confirmed:
+                                button = find_accessible(desktop, pyatspi.ROLE_PUSH_BUTTON, "18歳以上")
+                                if button:
+                                    age_confirmed = button.queryAction().doAction(0)
+                            webview_ready = find_accessible(desktop, pyatspi.ROLE_ENTRY, "投稿を検索") is not None
                         except (AttributeError, RuntimeError):
                             pass  # WebKit can replace nodes while the document loads.
                     log = logfile.read_text(errors="replace")
@@ -54,7 +60,8 @@ def run():
                         return
                     time.sleep(1)
                 raise SystemExit(
-                    f"Smoke failed: home_webview={webview_ready}, posts_http={api_status}, app_exit={app.poll()}"
+                    f"Smoke failed: age_confirmed={age_confirmed}, home_webview={webview_ready}, "
+                    f"posts_http={api_status}, app_exit={app.poll()}"
                 )
             finally:
                 if app.poll() is None:
