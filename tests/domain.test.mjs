@@ -7,10 +7,21 @@ import { isValidPostContext } from "../src/domain/post-identity.ts"
 import { normalizeFanboxSlug, originalPostReferer } from "../src/domain/post-referer.ts"
 import { accountIdFromSession } from "../src/domain/session-account.ts"
 import { stripSessionFromBackup } from "../src/domain/backup-secrets.ts"
+import { classifyDownload, decodeDownloadHistory, DOWNLOAD_HISTORY_LIMIT } from "../src/domain/download-history.ts"
 import { isSafeHttpUrl } from "../src/safe-url.ts"
 import { isAllowedExternalPageUrl } from "../src/external-page-url.ts"
 
 const context = { service: "fanbox", creatorId: "creator", postId: "post" }
+
+test("download history keeps valid recent results and distinguishes cancellation", () => {
+  const record = { finishedAt: 1000, creator: "Creator", source: "post", result: "done", saved: 2, failed: 0 }
+  assert.deepEqual(decodeDownloadHistory("invalid JSON"), [])
+  assert.deepEqual(decodeDownloadHistory(JSON.stringify([{ ...record, source: "unknown" }, record])), [record])
+  assert.equal(decodeDownloadHistory(JSON.stringify(Array(DOWNLOAD_HISTORY_LIMIT + 1).fill(record))).length, DOWNLOAD_HISTORY_LIMIT)
+  assert.equal(classifyDownload(0), "done")
+  assert.equal(classifyDownload(1), "error")
+  assert.equal(classifyDownload(1, true), "cancelled")
+})
 
 test("external page URLs reject local and private destinations", () => {
   for (const allowed of [

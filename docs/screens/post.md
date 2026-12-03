@@ -132,8 +132,8 @@
 | お気に入り更新 | `api.favPostAdd` / `api.favPostRemove`、`setFavoritePost`、`clearApiCache` |
 | flag | `api.flagPost` |
 | ファイル URL | `fileUrl(file, service, postId, proxyReferer)` / `thumbUrl(file)` / `directFileUrl(file)` |
-| 一括保存 | `collectArticleImages` / `collectAttachmentImages` / `collectExternalPages` / `downloadArticleImages` / `cancelImageDownload`（`src/post-download.ts`） |
-| 保存進捗の共有 | `startDownload` / `reportDownloadProgress` / `finishDownload` / `failDownload`（`src/download-status.ts`）、Tauri イベント `download-progress` |
+| 一括保存 | `src/post-download.ts` で候補を抽出し、`src/downloads/controller.ts` の `saveImages` で実行 |
+| 保存進捗の共有 | App が進捗の購読を維持し、投稿詳細と保存パネルが `src/downloads/status.ts` の状態を表示 |
 | 外部ページからの取り込み | `takeExternalPageImages()`（`src/external-page.ts`） |
 | 本文の無害化 | `sanitizePostContent(post.content, service, postId, proxyReferer)`（`src/post-content.ts`） |
 | コンテキスト保存 | `sessionStorage` キー `pawkemo-current-post-context` |

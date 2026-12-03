@@ -10,6 +10,17 @@ private struct OpenArguments: Decodable {
     let service: String?
     let creatorId: String?
     let postId: String?
+    let imageSelection: Channel
+}
+
+private struct ImageSelection: Encodable {
+    let creatorName: String
+    let service: String
+    let creatorId: String
+    let postId: String
+    let referer: String
+    let pageUrl: String
+    let images: [String]
 }
 
 private struct BrowserArguments: Decodable {
@@ -23,18 +34,20 @@ private final class ExternalPageController: UIViewController {
     private let service: String
     private let creatorId: String
     private let postId: String
+    private let imageSelection: Channel
     private var webView: WKWebView!
     private var urlObservation: NSKeyValueObservation?
     /// 選択画面に出した候補。ここに無い URL は保存させない。
     fileprivate var candidates: [String] = []
 
-    init(url: URL, referer: String, creatorName: String, service: String, creatorId: String, postId: String) {
+    init(url: URL, referer: String, creatorName: String, service: String, creatorId: String, postId: String, imageSelection: Channel) {
         self.pageURL = url
         self.referer = referer
         self.creatorName = creatorName
         self.service = service
         self.creatorId = creatorId
         self.postId = postId
+        self.imageSelection = imageSelection
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -119,28 +132,20 @@ private final class ExternalPageController: UIViewController {
     /// 選択画面の「保存」から呼ばれる。候補に無い URL は無視する。
     fileprivate func saveSelected(_ urls: [String]) {
         let allowed = Set(candidates)
+        candidates = []
         let selected = urls.filter { allowed.contains($0) }
         guard !selected.isEmpty else { return }
-        let payload: [String: Any] = [
-            "creatorName": creatorName,
-            "service": service,
-            "creatorId": creatorId,
-            "postId": postId,
-            "referer": referer,
-            "pageUrl": webView.url?.absoluteString ?? "",
-            "images": selected,
-        ]
-        guard let directory = FileManager.default.urls(
-            for: .documentDirectory, in: .userDomainMask
-        ).first else {
-            showMessage("保存を開始できませんでした")
-            return
-        }
-        let file = directory.appendingPathComponent(".external-download.json")
+        let payload = ImageSelection(
+            creatorName: creatorName, service: service, creatorId: creatorId, postId: postId,
+            referer: referer, pageUrl: webView.url?.absoluteString ?? "", images: selected
+        )
         do {
-            let encoded = try JSONSerialization.data(withJSONObject: payload, options: [])
-            try encoded.write(to: file, options: .atomic)
-            dismiss(animated: true)
+            try imageSelection.send(payload)
+            let confirmation = "\(selected.count) 枚の保存を受け付けました"
+            navigationItem.prompt = confirmation
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                if self?.navigationItem.prompt == confirmation { self?.navigationItem.prompt = nil }
+            }
         } catch {
             showMessage("保存を開始できませんでした")
         }
@@ -288,6 +293,7 @@ private final class ExternalPageController: UIViewController {
         for (var k = 0; k < urls.length; k++) if (selected[k]) out.push(urls[k]);
         if (out.length === 0) return;
         window.__pawkemoSelected = out;
+        if (window.__pawkemoPickerClose) window.__pawkemoPickerClose();
         location.href = 'pawkemo-save://start';
       };
 
@@ -475,7 +481,8 @@ private final class ExternalViewPlugin: Plugin {
                 creatorName: args.creatorName ?? "",
                 service: args.service ?? "",
                 creatorId: args.creatorId ?? "",
-                postId: args.postId ?? ""
+                postId: args.postId ?? "",
+                imageSelection: args.imageSelection
             )
             let navigation = UINavigationController(rootViewController: controller)
             navigation.modalPresentationStyle = .fullScreen

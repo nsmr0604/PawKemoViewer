@@ -3,7 +3,6 @@ package org.pawkemoviewer.externalview
 import android.app.Activity
 import android.graphics.Bitmap
 import android.os.Bundle
-import android.os.Environment
 import android.text.TextUtils
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -16,9 +15,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
-import org.json.JSONObject
 import org.json.JSONTokener
-import java.io.File
+import app.tauri.plugin.JSObject
 
 /**
  * 実オリジンのまま外部ページを開く WebView。
@@ -26,9 +24,7 @@ import java.io.File
  * reCAPTCHA などの JavaScript は実オリジンで動作する。
  *
  * ツールバーの「画像を保存」は、いま表示しているページから画像候補を集めて
- * チェック式の選択画面を重ね、選んだ画像だけを
- * Documents/.external-download.json に書き出す。
- * アプリは復帰時に一覧を読み、通常の一括保存と同じ処理で保存する。
+ * チェック式の選択画面を重ね、選んだ画像をメイン画面の保存処理に渡す。
  */
 class ExternalPageActivity : Activity() {
     private var page: WebView? = null
@@ -197,10 +193,11 @@ class ExternalPageActivity : Activity() {
     /** 選択画面の「保存」から呼ばれる。候補に無い URL は無視する。 */
     private fun captureSelection(view: WebView) {
         pickerOpen = false
+        val allowed = candidates.toSet()
+        candidates = emptyList()
         view.evaluateJavascript("JSON.stringify(window.__pawkemoSelected || [])") { result ->
-            val allowed = candidates.toSet()
             val urls = parseUrls(result).filter { allowed.contains(it) }
-            if (urls.isNotEmpty()) writeAndFinish(urls)
+            if (urls.isNotEmpty()) submitSelection(urls)
         }
     }
 
@@ -222,25 +219,24 @@ class ExternalPageActivity : Activity() {
         }
     }
 
-    private fun writeAndFinish(urls: List<String>) {
+    private fun submitSelection(urls: List<String>) {
         try {
-            val directory = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: filesDir
-            directory.mkdirs()
-            val payload = JSONObject()
-                .put("creatorName", creatorName)
-                .put("service", service)
-                .put("creatorId", creatorId)
-                .put("postId", postId)
-                .put("referer", referer)
-                .put("pageUrl", page?.url.orEmpty())
-                .put("images", JSONArray(urls))
-            File(directory, QUEUE_FILE).writeText(payload.toString())
+            val channel = ExternalViewPlugin.imageSelection ?: error("Image selection service unavailable")
+            val payload = JSObject().apply {
+                put("creatorName", creatorName)
+                put("service", service)
+                put("creatorId", creatorId)
+                put("postId", postId)
+                put("referer", referer)
+                put("pageUrl", page?.url.orEmpty())
+                put("images", JSONArray(urls))
+            }
+            channel.send(payload)
         } catch (_: Exception) {
             Toast.makeText(this, "保存を開始できませんでした", Toast.LENGTH_SHORT).show()
             return
         }
-        Toast.makeText(this, "${urls.size} 枚を保存します", Toast.LENGTH_SHORT).show()
-        finish()
+        Toast.makeText(this, "${urls.size} 枚の保存を受け付けました", Toast.LENGTH_SHORT).show()
     }
 
     @Deprecated("Deprecated in Java")
@@ -276,9 +272,6 @@ class ExternalPageActivity : Activity() {
         const val EXTRA_SERVICE = "service"
         const val EXTRA_CREATOR_ID = "creatorId"
         const val EXTRA_POST_ID = "postId"
-
-        /** アプリ (Rust) が復帰時に読む受け渡しファイル */
-        const val QUEUE_FILE = ".external-download.json"
 
         /** 選択画面の「保存」で開くカスタムスキーム (WebViewClient が拾う) */
         private const val SAVE_SCHEME = "pawkemo-save:"
@@ -422,6 +415,7 @@ class ExternalPageActivity : Activity() {
     for (var k = 0; k < urls.length; k++) if (selected[k]) out.push(urls[k]);
     if (out.length === 0) return;
     window.__pawkemoSelected = out;
+    if (window.__pawkemoPickerClose) window.__pawkemoPickerClose();
     location.href = 'pawkemo-save://start';
   };
 

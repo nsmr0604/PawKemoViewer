@@ -64,7 +64,7 @@ src/
   post-files.ts            投稿ファイルの選別
   post-download.ts         一括保存の候補とコマンド呼び出し
   post-image-urls.ts       本文 / 添付 / 外部リンクの URL 抽出
-  download-status.ts       一括保存の共有状態
+  downloads/               一括保存の進捗と端末内の履歴
   external-page.ts         外部ページの起動判定と画像選択の取り込み
   http-user-agent.ts       UA の選択と Rust への適用
   app-icon.ts              テーマとランチャーアイコンの同期

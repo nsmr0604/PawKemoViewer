@@ -53,6 +53,13 @@ Tauri 版では `src-tauri/src/main.rs` が `pawkemoviewer_lib::run()` を呼び
 4. コメントは投稿の読み込み後に別途取得します。
 5. 画面が版の選択、メディア、お気に入り、フラグ、前後移動を担当します。
 
+### 一括保存
+
+- Controller は `src/downloads/controller.ts`。ネイティブ保存と進捗通知をプラットフォーム契約経由で使い、型付きの結果を Model に渡します。
+- Model は `src/downloads/status.ts` と `src/domain/download-history.ts`。タスク状態と履歴ルールを扱います。
+- View は投稿詳細と保存パネル。実行中の状態を購読し、結果の文言を表示します。進捗購読は App に置き、保存パネルの描画に依存しません。
+- 保存対象の選択や表示変更と、保存処理の変更を分ける例として、[改修ロードマップ](modernization-roadmap.md)に境界を記録しています。
+
 ### 言語ファイル
 
 - ファイル名の言語コード、UTF-8、サイズ、JSON、キーと差し込み変数を検証します。

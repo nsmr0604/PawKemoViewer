@@ -5,6 +5,7 @@ import { creatorUrl, ApiError, getSettings, updateSettings } from "../api"
 import type { PawPost, PawTag } from "../types"
 import { Spinner, ErrorBox } from "../components/Feedback"
 import { PostGrid } from "../components/PostGrid"
+import { PostViewMode } from "../components/PostViewMode"
 import { CreatorHeader } from "../components/CreatorHeader"
 import { FollowButton } from "../components/FollowButton"
 import { useScrollMemory } from "../hooks"
@@ -104,7 +105,7 @@ export function CreatorPage({ service, id }: { service: string; id: string }) {
   const visibleTags = tags ? (showAllTags ? tags : tags.slice(0, 20)) : []
 
   return (
-    <div className="page">
+    <div className="page creator-page">
       <div className="creator-head-wrap">
         <CreatorHeader service={service} id={id} />
         <div className="creator-actions">
@@ -154,25 +155,8 @@ export function CreatorPage({ service, id }: { service: string; id: string }) {
       )}
 
       <div className="view-mode-bar">
-        <span className="small text-muted">{t("creator.posts")}</span>
-        <div className="view-mode-toggles">
-          <button
-            type="button"
-            className={`btn-icon ${viewMode === "grid" ? "active" : ""}`}
-            onClick={() => toggleViewMode("grid")}
-            title={t("common.grid")}
-          >
-            🔲
-          </button>
-          <button
-            type="button"
-            className={`btn-icon ${viewMode === "list" ? "active" : ""}`}
-            onClick={() => toggleViewMode("list")}
-            title={t("common.list")}
-          >
-            ☰
-          </button>
-        </div>
+        <h2 className="feed-title">{t("creator.posts")}</h2>
+        <PostViewMode value={viewMode} onChange={toggleViewMode} />
       </div>
 
       {error !== null && <ErrorBox error={error} onRetry={() => load(offset, offset === 0)} />}

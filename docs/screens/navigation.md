@@ -112,7 +112,7 @@ else navigate(fallback, true)
   レール / ボトムナビ（常時・push）
     ├─▶ home
     ├─▶ creators
-    ├─▶ favorites #/favorites  ──(未ログイン時のボタン)──▶ login?next=/favorites
+    ├─▶ favorites #/favorites?tab=account ──(未ログイン時のボタン)──▶ login
     └─▶ settings  #/settings   ──(アカウント欄)──────────▶ login?next=/settings?section=account
 
   invalid-post は post からしか発生しない（ErrorBox のみ。戻る導線は AppShell）
@@ -123,8 +123,8 @@ else navigate(fallback, true)
 | 場所 | 操作 | 実装 |
 |---|---|---|
 | モバイル詳細バー（左） | ← 戻る | `goBack(currentPath === "creator" ? "/creators" : "/")` |
-| モバイル詳細バー（中央） | ホームアイコン | `navigate("/")` |
-| デスクトップ詳細（`.desktop-back`） | 同じ 2 ボタン + 画面名 | 同上 |
+| 詳細バー（右） | ホームアイコン | `navigate("/")` |
+| デスクトップ詳細（`.detail-bar`） | 同じ 2 ボタン + 画面名 | 同上 |
 | デスクトップの戻るボタン | ツールチップに `Esc` を併記 | `isDesktopLayout` のときだけ |
 | `Esc` | `post` / `invalid-post` / `creator` / `login` のみ | `goBack(creator ? "/creators" : "/")`。入力欄にフォーカスがあるときは無効 |
 | OS / WebView の戻る | 履歴があれば `history.back()`、なければ `lifecycle.exit()` | `getPlatformRuntime().services.lifecycle.onBackRequested`（`App`） |

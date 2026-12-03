@@ -17,66 +17,34 @@
 - 未知・未指定のとき、モバイルは `null`（セクション一覧を表示）。
 - 未知・未指定のとき、デスクトップは `"display"`。
 
-`section` が有効なときは `window.scrollTo(0, 0)` と `document.getElementById("settings-${id}")?.focus({ preventScroll: true })` を実行します。
-
 ## 画面構成
 
-デスクトップ（`grid-template-columns: minmax(132px,176px) minmax(0,1fr)`）:
+| グループ | セクション |
+|---|---|
+| 表示と操作 | 表示、投稿表示、言語・翻訳ファイル |
+| アカウントとバックアップ | アカウント、バックアップ |
+| 通信と保存領域 | 接続、キャッシュ |
+| アプリ情報とサポート | 情報、開発・診断（有効時） |
 
-```
-┌───────────────────────────────────────────────────────────┐
-│ h1.page-title  settings.title                             │
-├────────────────┬──────────────────────────────────────────┤
-│ nav.settings-nav│ div.settings-panels                      │
-│  (sticky)      │  ┌────────────────────────────────────┐   │
-│  表示 ›         │  │ div.settings-section（選択中の 1 つ）│   │
-│  投稿表示 ›     │  │   h2.section-label                  │   │
-│  言語 ›         │  │   div.setting-item  × n             │   │
-│  接続 ›         │  │     .setting-text / 操作部品         │   │
-│  データ ›       │  └────────────────────────────────────┘   │
-│  キャッシュ ›   │                                          │
-│  アカウント ›   │                                          │
-│  情報 ›         │                                          │
-│  診断 ›         │                                          │
-└────────────────┴──────────────────────────────────────────┘
-```
+デスクトップは設定ナビゲーションと選択中のセクションを並べて表示します。モバイルでは一覧を開き、セクションを選ぶと詳細に遷移します。詳細に入ると見出しのあるパネルにフォーカスを移し、一覧に戻ると元の項目にフォーカスを戻します。
 
-モバイル（セクション未選択 / 選択後）:
-
-```
-┌───────────────────────────────┐
-│ ← セクション（選択後のみ）     │
-├───────────────────────────────┤
-│ nav.settings-nav（2 列）      │
-│  [表示]        [投稿表示]     │
-│  [言語]        [接続]         │
-│  [データ]      [キャッシュ]   │
-│  [アカウント]  [情報]         │
-│  [診断]                       │
-└───────────────────────────────┘
-
-選択後は nav を隠し、1 セクションだけを表示
-```
-
-セクションボタンは `navigate("/settings?section=${id}", !mobile && validSection !== null)` です。デスクトップで既にセクションを開いているときは `replace` になり、履歴を増やしません。モバイルの戻るボタンは `goBack("/settings", "/settings")` です。
+デスクトップでセクションを切り替えるときは現在の設定 URL を置き換えます。モバイルの戻るボタンは設定一覧へ戻ります。ログイン済みのアカウントショートカットはアカウント設定を開き、ログアウトは同画面で確認して実行します。
 
 ## セクションと項目
 
 | id | ナビ表示 | 項目（ラベルキー → 操作） |
 |---|---|---|
-| `account` | アカウント | `settings.accountTitle` → `activateAccount("/settings?section=account")` ボタン（ラベルは `accountId` か `settings.loginButton`）。`settings.loginStatus` → `checking` / `loggedIn` / `loggedOut` / `unknown` を `role="status"` で表示 |
-| `display` | 表示 | `settings.theme` → segmented `dark` / `light`。`settings.layout` → segmented `auto` / `desktop` / `mobile`。`settings.postView` → segmented `grid` / `list` |
+| `account` | アカウント | `settings.accountTitle` → `activateAccount("/settings?section=account")` ボタン（ログイン / ログアウト）。`settings.loginStatus` → `checking` / `loggedIn` / `loggedOut` / `unknown` を `role="status"` で表示 |
+| `display` | 表示 | `settings.theme` → segmented `dark` / `light`。`settings.layout` → segmented `auto` / `desktop` / `mobile` |
 | `language` | 言語 | `settings.language` → `availableLocales()` の `select`。`settings.localeFolder` → フォルダ表示と同期ボタン。不正ファイルがあれば `settings.localeInvalid` |
-| `post` | 投稿表示 | `settings.fileList` → `Toggle`（`postFileListMode`）。`settings.excludeAiTitle` → `Toggle`（`excludeAiPosts`）。`settings.coverTitle` → `Toggle`（`excludeFanboxCover`） |
+| `post` | 投稿表示 | `settings.postView` → segmented `grid` / `list`。`settings.fileList` → `Toggle`（`postFileListMode`）。`settings.excludeAiTitle` → `Toggle`（`excludeAiPosts`）。`settings.coverTitle` → `Toggle`（`excludeFanboxCover`） |
 | `connection` | 接続 | `settings.noImage` → `Toggle`（`noImageMode`）。`settings.proxy` → `Toggle`（`proxyImages`）。`settings.userAgent` → segmented `device` / `app` / `desktop`。`settings.timeout` → segmented 10 / 30 / 60 / 120 秒 |
 | `data` | データ | `settings.exportTitle` → 既定の場所へ保存 / 保存先を選ぶ。`settings.importTitle` → 既定ファイル / 他のファイル / クリップボード / JSON 貼り付け。結果は `backupResult` |
 | `cache` | キャッシュ | `settings.thumbnailCacheLimit` → `select`（100 / 250 / 500 / 1000 / 2000）。`settings.creatorIndex` → 件数・バイト・最終取得 + 消去。`settings.creatorIcon` → 件数・バイト + 消去 |
 | `info` | 情報 | `settings.serverVersion` → `api.version()` を取得して表示。`settings.platform` → `getPlatformName()`。`settings.appVersion` → `displayAppVersion(getVersion())`。`settings.developerTools` → `Toggle`（`DEBUG_DIAG` ビルドでは非表示）。`settings.aboutNote` |
 | `diagnostics` | 診断 | `settings.logTitle` → 表示 / 保存 / 消去。`DeveloperSessionTools`（常時）。`DeveloperFullDiagnostics`（`DEBUG_DIAG` のみ）。`DeveloperLocaleDiagnostics`（`DEBUG_DIAG` かつ診断セクション表示中） |
 
-`diagnostics` は `showDiagnostics = DEBUG_DIAG || developerToolsEnabled` のときだけナビに現れます。`categories` は毎レンダーで組み立て直されます。
-
-表は DOM の並び（`account` が先頭）です。ナビの並びは `categories` の順で、表示 → 投稿表示 → 言語 → 接続 → データ → キャッシュ → アカウント → 情報 → 診断になります。
+`diagnostics` は `showDiagnostics = DEBUG_DIAG || developerToolsEnabled` のときだけナビに現れます。
 
 ### アカウント
 

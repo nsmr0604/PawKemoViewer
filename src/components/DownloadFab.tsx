@@ -1,12 +1,14 @@
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { createPortal } from "react-dom"
 import { t as tr } from "../i18n"
-import { cancelImageDownload } from "../post-download"
+import { cancelImageDownload } from "../downloads/controller"
 import {
   getDownloadStatus,
   resetDownloadStatus,
   subscribeDownloadStatus,
-} from "../download-status"
+} from "../downloads/status"
+import { DownloadHistory } from "./DownloadHistory"
+import { downloadResultMessage } from "./download-presentation"
 
 const IDLE_RESET_MS = 20_000
 
@@ -37,6 +39,7 @@ export function DownloadFab() {
   }, [status.phase, status.updatedAt])
 
   const running = status.phase === "running"
+  const message = status.outcome && downloadResultMessage(status.outcome)
   const title = running
     ? tr("download.fabRunning", { done: status.done, total: status.total || "…" })
     : status.phase === "error"
@@ -48,13 +51,13 @@ export function DownloadFab() {
   return createPortal(
     <div className="download-fab-root">
       {open && (
-        <div className="download-fab-panel" role="status">
-          <p className="download-fab-heading">{title}</p>
+        <section className="download-fab-panel" id="download-panel" aria-label={tr("download.fabTitle")}>
+          <p className="download-fab-heading" role="status">{title}</p>
           {running && (
             <p className="small">{tr("download.fabRunningHint")}</p>
           )}
-          {status.message && <p className="small download-fab-message">{status.message}</p>}
-          {status.phase === "idle" && !status.message && (
+          {message && <p className="small download-fab-message">{message}</p>}
+          {status.phase === "idle" && (
             <p className="small">{tr("download.fabIdle")}</p>
           )}
           <div className="download-fab-actions">
@@ -67,12 +70,15 @@ export function DownloadFab() {
               {tr("common.close")}
             </button>
           </div>
-        </div>
+          <DownloadHistory />
+        </section>
       )}
       <button
         type="button"
         className={`download-fab ${status.phase}`}
         aria-label={title}
+        aria-expanded={open}
+        aria-controls={open ? "download-panel" : undefined}
         title={title}
         onClick={() => setOpen((current) => !current)}
       >

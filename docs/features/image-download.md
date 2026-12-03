@@ -14,6 +14,7 @@
 - 候補が 0 件、またはすべての選択を外した場合は、ネイティブの保存コマンドを呼び出しません。
 - 状態はアプリ内のメモリで共有し、投稿画面を離れても保持します。アプリ終了では失われます。
 - 完了・失敗から 20 秒後、右下ボタンは待機表示へ戻ります。
+- 保存パネルの履歴には直近 100 件の完了・失敗・中止が残ります。履歴を消去しても保存した画像ファイルはそのままです。
 
 ## 保存対象
 
@@ -109,7 +110,7 @@ reCAPTCHA や JavaScript のギャラリーを表示した後に、表示中の�
 3. 各画像の丸チェック、「すべて選択 / すべて解除」、**保存 (n)**、✕ を操作します。
 4. 選択結果をアプリへ渡します（Android / iOS は `pawkemo-save:` custom scheme、
    デスクトップは `document.title` の `pawkemo-save#<JSON>`）。
-5. `Documents/.external-download.json` にいったん保存し、アプリ復帰時にフロントが読み取って削除します。
+5. 選択結果をメイン画面へ通知します。保存コントローラーは外部ビューを表示したまま保存を始め、別の保存が実行中なら受付順に処理します。画像選択だけが閉じ、外部ビューは「閉じる」まで表示されます。
 6. 通常の一括保存へ渡し、開いた投稿のクリエイター名フォルダーへ保存します。
 
 デスクトップのツールバーはページへ差し込んだ HTML で、URL 表示・戻る・画像を保存・閉じるを
@@ -149,7 +150,7 @@ Tauri イベント:
 
 - `src/pages/PostPage.tsx`: 候補収集、選択、進捗、結果
 - `src/post-download.ts` / `src/post-image-urls.ts`: URL 抽出とコマンド呼び出し
-- `src/download-status.ts` / `src/components/DownloadFab.tsx`: 共有状態と右下ボタン
+- `src/downloads/status.ts` / `src/downloads/history.ts` / `src/components/DownloadFab.tsx` は進捗、端末内の履歴、保存パネルを扱います。
 - `src-tauri/src/downloads.rs`: 保存先、取得、抽出、ファイル書き込み
 - `src-tauri/plugins/external-view/`: 外部ページの DOM 収集と選択 UI
 - `tests/post-download.test.mjs`: フロントの URL 抽出テスト（npm scripts には未含む）

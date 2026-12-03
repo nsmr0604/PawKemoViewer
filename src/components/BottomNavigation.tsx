@@ -1,7 +1,7 @@
 import { createPortal } from "react-dom"
 import { t } from "../i18n"
 import { navigate } from "../router"
-import { NavIcon } from "./NavigationRail"
+import { NavIcon } from "./NavIcon"
 import { navigationItems } from "./navigation-items"
 
 export function BottomNavigation({ currentPath, followCount }: { currentPath: string; followCount: number }) {

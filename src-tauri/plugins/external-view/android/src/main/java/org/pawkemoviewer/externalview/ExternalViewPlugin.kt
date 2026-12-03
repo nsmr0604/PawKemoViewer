@@ -9,6 +9,7 @@ import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.Plugin
+import app.tauri.plugin.Channel
 
 @InvokeArg
 class OpenArgs {
@@ -18,6 +19,7 @@ class OpenArgs {
     var service: String? = null
     var creatorId: String? = null
     var postId: String? = null
+    lateinit var imageSelection: Channel
 }
 
 @InvokeArg
@@ -27,6 +29,9 @@ class BrowserArgs {
 
 @TauriPlugin
 class ExternalViewPlugin(private val activity: Activity) : Plugin(activity) {
+    companion object {
+        @Volatile internal var imageSelection: Channel? = null
+    }
     @Command
     fun openBrowser(invoke: Invoke) {
         try {
@@ -50,6 +55,7 @@ class ExternalViewPlugin(private val activity: Activity) : Plugin(activity) {
     fun open(invoke: Invoke) {
         try {
             val args = invoke.parseArgs(OpenArgs::class.java)
+            imageSelection = args.imageSelection
             val intent = Intent(activity, ExternalPageActivity::class.java)
                 .putExtra(ExternalPageActivity.EXTRA_URL, args.url)
                 .putExtra(ExternalPageActivity.EXTRA_REFERER, args.referer)

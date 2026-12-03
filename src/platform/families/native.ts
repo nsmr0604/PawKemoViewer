@@ -1,6 +1,9 @@
 import { invoke } from "@tauri-apps/api/core"
+import { getVersion } from "@tauri-apps/api/app"
+import { listen } from "@tauri-apps/api/event"
 import { DEBUG_DIAG } from "../../build-flags"
-import type { UserFilePicker, LocalePicker, LocaleFileSet, LocaleService, PlatformServices, StorageLocationService } from "../contracts"
+import type { DownloadService, ExternalPageDownload, UserFilePicker, LocalePicker, LocaleFileSet, LocaleService, PlatformServices, StorageLocationService } from "../contracts"
+import type { DownloadProgress } from "../../domain/download"
 import { browserStorage, clipboard, indexedDatabase } from "./browser"
 
 async function listLocaleFiles(command: string): Promise<LocaleFileSet | null> {
@@ -42,6 +45,27 @@ const localePicker: LocalePicker = {
   save: (code, json) => userFiles.save("locale", `${code}.json`, json),
 }
 
+const downloads: DownloadService = {
+  save: (request) => invoke("download_post_images", { ...request }),
+  cancel: () => invoke("cancel_download"),
+  onProgress: (handler) => listenNativeEvent<DownloadProgress>("download-progress", handler),
+}
+
+function listenNativeEvent<T>(event: string, handler: (payload: T) => void): () => void {
+  let active = true
+  let unlisten: (() => void) | undefined
+  void listen<T>(event, ({ payload }) => {
+    if (active) handler(payload)
+  }).then((remove) => {
+    if (active) unlisten = remove
+    else remove()
+  }).catch((error) => console.warn("Native event listener registration failed", event, error))
+  return () => {
+    active = false
+    unlisten?.()
+  }
+}
+
 export function createNativeServices() {
   return {
     indexedDatabase,
@@ -50,6 +74,16 @@ export function createNativeServices() {
     network: {
       request: ({ path, method, sessionKey, timeoutSecs }) =>
         invoke<string>("api_request", { path, method, sessionKey, timeoutSecs }),
+    },
+    downloads,
+    externalPages: {
+      open: (request) => invoke("open_external_page", { ...request }),
+      takeImages: () => invoke("take_external_page_images"),
+      onImages: (handler) => listenNativeEvent<ExternalPageDownload>("external-page-images-selected", handler),
+    },
+    nativeApp: {
+      version: getVersion,
+      login: (request) => invoke("login_request", request),
     },
     logging: DEBUG_DIAG ? {
       append: (line) => {

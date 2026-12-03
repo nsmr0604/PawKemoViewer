@@ -9,6 +9,7 @@ PawKemoViewer 0.6.0 の現行設計です。実装の詳細はコードを正と
 | [データ、キャッシュ、バックアップ](data.md) | 保存キー、IndexedDB、バックアップ、言語、キャッシュ |
 | [HTTP User-Agent とヘッダー](http-user-agent.md) | API、pkv、一括保存、外部ページのヘッダーと Referer |
 | [画面構成](adaptive-ui.md) | ルート、ナビゲーション、レイアウト、キーボード、モバイル表示 |
+| [0.6.3 全面改修ロードマップ](modernization-roadmap.md) | 機能の同等性、画面刷新、サブモジュール化、移植性、製品版の完了条件 |
 | [アイコン](icons.md) | マスター画像、生成、テーマ連動、プラットフォーム別の扱い |
 
 画面ごとの詳細は[画面設計](../screens/README.md)、保存データの詳細は[データ設計](../data/schema.md)、

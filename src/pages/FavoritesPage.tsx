@@ -48,17 +48,22 @@ function restoreCachedPost(
   return { ...cached, service: follow.service, user: follow.id } as PawPost
 }
 
-export function FavoritesPage() {
+export function FavoritesPage({ section }: { section: string | null }) {
   const { sessionKey } = getSettings()
   // 選択タブを保存しておき、次回起動時に復元する (FANBOX Viewer「ホーム既定タブ」型)
   const storage = getPlatformRuntime().services.storage
-  const [tab, setTabState] = useState<"follows" | "account">(() => {
+  const [preferredTab, setPreferredTab] = useState<"follows" | "account">(() => {
     const t = storage?.get("pawkemo-fav-tab")
     return t === "account" ? "account" : "follows"
   })
-  const setTab = (t: "follows" | "account") => {
-    setTabState(t)
-    storage?.set("pawkemo-fav-tab", t)
+  const tab = section === "account" || section === "follows" ? section : preferredTab
+  const selectTab = (next: typeof tab) => {
+    if (next === tab) return
+    // タブ未指定の履歴にも現在のタブを記録し、戻る操作で復元できるようにする。
+    navigate(`/favorites?tab=${tab}`, true)
+    navigate(`/favorites?tab=${next}`)
+    setPreferredTab(next)
+    storage?.set("pawkemo-fav-tab", next)
   }
   const [follows, setFollows] = useState<FollowState[]>([])
   const [accountFavs, setAccountFavs] = useState<AccountFavorite[] | null>(null)
@@ -294,19 +299,19 @@ export function FavoritesPage() {
 
   return (
     <div className="page favorites-page">
-      <h1 className="page-title">{t("nav.favorites")}</h1>
-      <div className="tabs">
-        <button className={`tab ${tab === "follows" ? "tab-active" : ""}`} aria-pressed={tab === "follows"} onClick={() => setTab("follows")}>
-          {t("nav.favorites")} {newCount > 0 && <span className="badge">{newCount}</span>}
+      <h1 className="page-title">{t("nav.library")}</h1>
+      <div className="tabs library-tabs" role="group" aria-label={t("nav.library")}>
+        <button type="button" className={`tab ${tab === "follows" ? "tab-active" : ""}`} aria-pressed={tab === "follows"} onClick={() => selectTab("follows")}>
+          {t("favorites.tabFollows")} {newCount > 0 && <span className="badge">{newCount}</span>}
         </button>
-        <button className={`tab ${tab === "account" ? "tab-active" : ""}`} aria-pressed={tab === "account"} onClick={() => setTab("account")}>
+        <button type="button" className={`tab ${tab === "account" ? "tab-active" : ""}`} aria-pressed={tab === "account"} onClick={() => selectTab("account")}>
           {t("favorites.tabAccount")}
         </button>
       </div>
 
       {tab === "follows" && (
         <>
-          <div className="hint-row">
+          <div className="hint-row library-toolbar">
             <span>{t("favorites.desc")}</span>
             {syncResult && <span role="status">{syncResult}</span>}
             <button
@@ -348,33 +353,30 @@ export function FavoritesPage() {
           <div className="creator-list">
             {sortedFollows.map((f) => (
               <div key={`${f.service}:${f.id}`} className="creator-row">
-                <div
-                  className="creator-row-main"
-                  onClick={() => navigate(`/creator/${f.service}/${f.id}`)}
-                >
-                  <CreatorAvatar service={f.service} id={f.id} name={f.name} />
-                  <div className="creator-row-copy">
-                    <div className="creator-name">
-                      {f.name || f.id}
-                      {f.isNew && <span className="badge-new">NEW</span>}
-                    </div>
-                    <div className="creator-sub">
-                      {f.service}
-                      {f.newest ? ` · ${t("favorites.latest", { date: formatDate(f.newest.published || f.newest.added) })}` : ""}
-                      {f.error ? ` · ${f.error}` : ""}
-                    </div>
-                    {f.newest && (
-                      <div
-                        className="creator-post-title link"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          navigate(`/post/${f.newest!.service}/${f.newest!.user}/${f.newest!.id}`)
-                        }}
-                      >
-                        {f.newest.title || t("common.untitled")}
-                      </div>
-                    )}
-                  </div>
+                <div className="creator-row-content">
+                  <button type="button"
+                    className="creator-row-main"
+                    onClick={() => navigate(`/creator/${f.service}/${f.id}`)}
+                  >
+                    <CreatorAvatar service={f.service} id={f.id} name={f.name} />
+                    <span className="creator-row-copy">
+                      <span className="creator-name">
+                        {f.name || f.id}
+                        {f.isNew && <span className="badge-new">NEW</span>}
+                      </span>
+                      <span className="creator-sub">
+                        {f.service}
+                        {f.newest ? ` · ${t("favorites.latest", { date: formatDate(f.newest.published || f.newest.added) })}` : ""}
+                        {f.error ? ` · ${f.error}` : ""}
+                      </span>
+                    </span>
+                  </button>
+                  {f.newest && (
+                    <button type="button" className="creator-post-title link"
+                      onClick={() => navigate(`/post/${f.newest!.service}/${f.newest!.user}/${f.newest!.id}`)}>
+                      {f.newest.title || t("common.untitled")}
+                    </button>
+                  )}
                 </div>
                 <div className="creator-row-actions">
                   {f.isNew && (
@@ -404,7 +406,7 @@ export function FavoritesPage() {
 
       {tab === "account" && (
         <>
-          <div className="hint-row">
+          <div className="hint-row library-toolbar">
             <span>
               {sessionKey ? t("favorites.accountDesc") : t("favorites.loginDesc")}
             </span>
@@ -413,7 +415,7 @@ export function FavoritesPage() {
                 {t("favorites.fetch")}
               </button>
             ) : (
-              <button className="btn btn-primary" onClick={() => navigate("/login?next=/favorites")}>
+              <button className="btn btn-primary" onClick={() => navigate(`/login?next=${encodeURIComponent("/favorites?tab=account")}`)}>
                 {t("login.submit")}
               </button>
             )}

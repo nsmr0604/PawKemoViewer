@@ -3,8 +3,9 @@ import { t } from "../i18n"
 import type { ResolvedLayout } from "../platform/environment"
 import { goBack, navigate } from "../router"
 import { BottomNavigation } from "./BottomNavigation"
-import { NavigationRail, NavIcon } from "./NavigationRail"
-import { activateAccount } from "../account-action"
+import { NavigationRail } from "./NavigationRail"
+import { NavIcon } from "./NavIcon"
+import { openAccount } from "../account-action"
 
 interface AppShellProps {
   headerIcon: string
@@ -13,21 +14,22 @@ interface AppShellProps {
   followCount: number
   hasSession: boolean
   accountId: string
+  onSearch: () => void
   children: ReactNode
 }
 
-export function AppShell({ headerIcon, layout, currentPath, followCount, hasSession, accountId, children }: AppShellProps) {
+export function AppShell({ headerIcon, layout, currentPath, followCount, hasSession, accountId, onSearch, children }: AppShellProps) {
   const accountLabel = hasSession ? accountId || t("nav.accountIdUnknown") : t("nav.login")
   const isPost = currentPath === "post" || currentPath === "invalid-post"
   const isDetail = isPost || currentPath === "creator"
   const isLogin = currentPath === "login"
   const isDesktopLayout = layout === "desktop"
   const pageLabel = currentPath === "home" || currentPath === "search"
-    ? t("nav.home")
+    ? t("nav.posts")
     : currentPath === "creators" || currentPath === "creator"
       ? t("nav.creators")
       : currentPath === "favorites"
-        ? t("nav.favorites")
+        ? t("nav.library")
         : currentPath === "settings"
           ? t("nav.settings")
           : isPost
@@ -36,18 +38,21 @@ export function AppShell({ headerIcon, layout, currentPath, followCount, hasSess
 
   const backButton = (
     <button
+      type="button"
       className="btn btn-ghost"
       onClick={() => goBack(currentPath === "creator" ? "/creators" : "/")}
       title={isDesktopLayout ? `${t("common.back")} (Esc)` : t("common.back")}
     >
-      <span className="detail-back-label">← {t("common.back")}</span>
+      <NavIcon name="back" />
+      <span>{t("common.back")}</span>
       {isDesktopLayout && <span className="kbd small">Esc</span>}
     </button>
   )
   // 投稿を前後にたどった後でも、すぐ一覧へ戻れる導線
   const homeButton = (
     <button
-      className="btn btn-ghost"
+      type="button"
+      className="btn btn-ghost detail-home"
       onClick={() => navigate("/")}
       title={t("nav.home")}
       aria-label={t("nav.home")}
@@ -61,7 +66,7 @@ export function AppShell({ headerIcon, layout, currentPath, followCount, hasSess
     <div className={`app ${isDesktopLayout ? "app-desktop" : "app-mobile"}`}>
       {/* デスクトップ環境では左側ナビゲーションレール (JHenTai 型) */}
       {isDesktopLayout && !isLogin && (
-        <NavigationRail currentPath={currentPath} followCount={followCount} hasSession={hasSession} accountLabel={accountLabel} />
+        <NavigationRail currentPath={currentPath} followCount={followCount} hasSession={hasSession} accountLabel={accountLabel} onSearch={onSearch} />
       )}
 
       <div className={`app-main-wrapper ${isDetail || isLogin ? "app-reading" : ""}`}>
@@ -77,7 +82,8 @@ export function AppShell({ headerIcon, layout, currentPath, followCount, hasSess
               <button
                 type="button"
                 className="btn btn-account"
-                onClick={() => activateAccount()}
+                onClick={openAccount}
+                aria-label={hasSession ? t("settings.accountTitle") : accountLabel}
                 title={accountLabel}
               >
                 <NavIcon name="account" />
@@ -86,16 +92,15 @@ export function AppShell({ headerIcon, layout, currentPath, followCount, hasSess
             </div>
           </header>
         )}
-        {!isDesktopLayout && (isDetail || isLogin) && (
+        {(isDetail || isLogin) && (
           <header className="top-bar detail-bar">
             {backButton}
-            {homeButton}
             <span className="detail-context">{pageLabel}</span>
+            {homeButton}
           </header>
         )}
 
         <main className={`content ${isDesktopLayout && isLogin ? "content-naked" : ""} ${isPost ? "content-post" : ""}`}>
-          {isDesktopLayout && (isDetail || isLogin) && <div className="desktop-back">{backButton}{homeButton}{isDetail && <span>{pageLabel}</span>}</div>}
           {children}
         </main>
       </div>

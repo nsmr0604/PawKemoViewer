@@ -1,6 +1,9 @@
 #![cfg(any(target_os = "android", target_os = "ios"))]
 
-use tauri::{AppHandle, Manager, Runtime, plugin::{Builder, PluginHandle, TauriPlugin}};
+use std::sync::OnceLock;
+use tauri::{AppHandle, Emitter, Manager, Runtime, ipc::Channel, plugin::{Builder, PluginHandle, TauriPlugin}};
+
+static IMAGE_SELECTION: OnceLock<Channel<serde_json::Value>> = OnceLock::new();
 
 #[cfg(target_os = "ios")]
 tauri::ios_plugin_binding!(init_plugin_external_view);
@@ -42,6 +45,13 @@ pub async fn open<R: Runtime>(
     creator_id: String,
     post_id: String,
 ) -> Result<(), String> {
+    let image_selection = IMAGE_SELECTION.get_or_init(|| {
+        let app = app.clone();
+        Channel::new(move |body| {
+            let selection = body.deserialize::<serde_json::Value>()?;
+            app.emit_to("main", "external-page-images-selected", selection)
+        })
+    });
     let _: serde_json::Value = app
         .state::<ExternalView<R>>()
         .0
@@ -54,6 +64,7 @@ pub async fn open<R: Runtime>(
                 "service": service,
                 "creatorId": creator_id,
                 "postId": post_id,
+                "imageSelection": image_selection,
             }),
         )
         .await

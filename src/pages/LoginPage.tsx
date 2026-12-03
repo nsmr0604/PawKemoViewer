@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react"
-import { invoke } from "@tauri-apps/api/core"
-import { getVersion } from "@tauri-apps/api/app"
 import { updateSettings, getSettings } from "../api"
 import { syncFollowsWithAccount } from "../follows"
 import { navigate, useRoute } from "../router"
 import { t } from "../i18n"
 import { displayAppVersion } from "../version"
+import { NavIcon } from "../components/NavIcon"
+import { getPlatformRuntime } from "../platform/runtime"
 
 export function LoginPage() {
   const route = useRoute()
@@ -15,12 +15,13 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<{ ok: boolean; msg: string } | null>(null)
   const [appVersion, setAppVersion] = useState("")
+  const nativeApp = getPlatformRuntime().services.nativeApp
 
   useEffect(() => {
-    getVersion()
+    nativeApp?.version()
       .then(setAppVersion)
       .catch(() => setAppVersion(""))
-  }, [])
+  }, [nativeApp])
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -33,11 +34,8 @@ export function LoginPage() {
     try {
       // Rust 側で pawchive.pw /account/login に POST し、
       // session cookie を検証してから返す
-      const j = await invoke<{
-        ok: boolean
-        session?: string
-        error?: string
-      }>("login_request", {
+      if (!nativeApp) throw new Error(t("login.errorFail"))
+      const j = await nativeApp.login({
         username,
         password,
         // Tauri v2 の引数は camelCase (timeout_secs → timeoutSecs)
@@ -80,7 +78,10 @@ export function LoginPage() {
   return (
     <div className="page login-page">
       <div className="login-card">
-        <h1>🐾 {t("login.title")}</h1>
+        <div className="login-heading">
+          <span className="login-heading-icon"><NavIcon name="account" /></span>
+          <h1>{t("login.title")}</h1>
+        </div>
         <p className="login-desc">{t("login.desc")}</p>
         <form className="login-form" onSubmit={submit}>
           <label className="field">
@@ -108,7 +109,7 @@ export function LoginPage() {
           </button>
         </form>
         {result && (
-          <div className={`login-result ${result.ok ? "ok" : "login-error"}`}>{result.msg}</div>
+          <div className={`login-result ${result.ok ? "ok" : "login-error"}`} role={result.ok ? "status" : "alert"}>{result.msg}</div>
         )}
         {sessionKey && (
           <div className="login-status">

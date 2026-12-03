@@ -72,7 +72,7 @@ main.tsx / App.tsx / pages / components
 | `src/build-flags.ts` | `VITE_DEBUG_DIAG` のビルド時定数 | なし |
 | `src/db.ts` | クリエイター索引・既読・メタの IndexedDB ヘルパー | application(型), platform/runtime |
 | `src/debug-log.ts` | 詳細ログの分割(Full 診断専用) | なし |
-| `src/download-status.ts` | 一括保存の進捗共有ストア | なし |
+| `src/downloads/status.ts` | 一括保存の進捗共有ストア | domain/download-history, downloads/history |
 | `src/external-page-diagnostics.ts` | 外部ページ起動の診断トレースと iOS レポート保存 | platform/runtime, version, Tauri |
 | `src/external-page.ts` | 外部ページの起動と画像一覧の取り出し | platform/runtime, build-flags, Tauri |
 | `src/follows.ts` | フォロー一覧のローカルミラーとアカウント同期 | api, platform/runtime |
@@ -113,7 +113,7 @@ main.tsx / App.tsx / pages / components
 | `src/components/DeveloperDiagnostics.tsx` | 手動 session 入力・検証 | api |
 | `src/components/DeveloperFullDiagnostics.tsx` | Full 診断(ログフォルダ・dump・pkv・iOS) | backup, pkv-probe, external-page-* |
 | `src/components/DeveloperLocaleDiagnostics.tsx` | 言語ファイルの CRUD 診断 UI | application, i18n |
-| `src/components/DownloadFab.tsx` | 一括保存の常時表示ボタンと進捗パネル | download-status, post-download |
+| `src/components/DownloadFab.tsx` | 一括保存の進捗と履歴パネル | downloads/status, platform/runtime, DownloadHistory |
 | `src/components/Feedback.tsx` | Spinner / ErrorBox / Empty | i18n |
 | `src/components/FollowButton.tsx` | フォロー切替ボタン | follows, db, platform/runtime |
 | `src/components/navigation-items.ts` | ナビ項目の定義(パス・ラベル・バッジ) | i18n, NavigationRail(型) |
@@ -542,19 +542,18 @@ IndexedDB(`pawkemoviewer` v1、stores: `creators` / `seen` / `meta`)のヘルパ
 |---|---|---|---|---|
 | `splitDebugLog` | `(message: string)` | `string[]` | 1800 文字以下はそのまま、超える場合は `[part i/n]` 接頭辞付きで分割 | なし |
 
-### src/download-status.ts
+### src/downloads/status.ts
 一括保存の進捗を画面横断で共有する小さなストア(`useSyncExternalStore` 用)。
 
 | 名前 | シグネチャ | 戻り値 | 説明 | 副作用 |
 |---|---|---|---|---|
 | `DownloadPhase` | `type = "idle" \| "running" \| "done" \| "error"` | — | 保存の段階 | なし |
-| `DownloadStatus` | `interface { phase; done; total; saved; failed; message; updatedAt }` | — | 進捗スナップショット | なし |
+| `DownloadStatus` | `interface { phase; done; total; saved; failed; outcome; updatedAt }` | — | 進捗と型付きの結果 | なし |
 | `getDownloadStatus` | `()` | `DownloadStatus` | 現在値 | なし |
 | `subscribeDownloadStatus` | `(listener: () => void)` | `() => void` | 購読と解除関数 | リスナー登録 |
-| `startDownload` | `(total: number)` | `void` | `running` に初期化 | リスナー通知 |
+| `startDownload` | `(total: number, source: { creator; source })` | `boolean` | 実行中のタスクがなければ開始 | リスナー通知 |
 | `reportDownloadProgress` | `(done: number, total: number)` | `void` | `running` のときだけ進捗更新 | リスナー通知 |
-| `finishDownload` | `(options: { saved; failed; message; cancelled? })` | `void` | 中止または失敗 0 件なら `done`、それ以外は `error` | リスナー通知 |
-| `failDownload` | `(message: string)` | `void` | 開始できなかった場合に `error` | リスナー通知 |
+| `completeDownload` | `(outcome: DownloadOutcome)` | `void` | 保存結果または実行エラーを反映 | 履歴の保存、リスナー通知 |
 | `resetDownloadStatus` | `()` | `void` | 初期値へ戻す | リスナー通知 |
 
 - 内部: `initial` 定数、`update(patch)`、`listeners: Set<() => void>`
@@ -769,10 +768,8 @@ Full 診断専用の pkv 疎通テスト。
 | `collectArticleImages` | `(html: string, baseUrl?: string)` | `DownloadImage[]` | 本文の `img[src]` と画像直リンク `a[href]` を収集 | なし |
 | `collectExternalPages` | `(html: string, baseUrl?: string)` | `string[]` | 外部ページ URL(画像リンクは除外、最大 10 件) | なし |
 | `collectAttachmentImages` | `(files: { url: string; name?: string }[])` | `DownloadImage[]` | 添付を URL で重複除去 | なし |
-| `downloadArticleImages` | `(creatorName, service, creatorId, referer, images, pages, sessionKey?, imageReferer?)` | `Promise<DownloadSummary>` | `download_post_images` を呼ぶ。`sessionKey` / `imageReferer` は空なら null | IPC |
-| `cancelImageDownload` | `()` | `Promise<void>` | `cancel_download`(次のファイル取得前に停止) | IPC |
 
-- 失敗時: `DOMParser` 不在環境では空配列。IPC の reject は呼び出し元(`PostPage`)が `failDownload` で表示
+- `DOMParser` 不在環境では抽出結果は空配列になります。保存と中止は `downloads/controller.ts` が担当します。
 
 ### src/post-favorites.ts
 アカウントのお気に入り投稿 ID の共有キャッシュ(60 秒)と変更通知。
@@ -933,7 +930,7 @@ pawchive API と画面の共有型。実行時コードはありません。
 
 - 内部: `load()`(`AbortController` で前回取得を中断)、`openExternalLink(e)`(元サービス投稿リンクは `resolveOriginalPost` でミラー内へ、それ以外は `openExternalPage`、失敗時 `window.open`)、`onTouchStart` / `onTouchEnd`(横 80px 以上のスワイプで前後)、キーボード(`←`/`→` で前後・ライトボックス移動、Esc はライトボックスを閉じる)、`runDownload()`、`prepareDownload()`、`startImageDownload()`、`cancelDownload()`、`onFlag()`、`navPost(id)`(replace 遷移)、`toggleFav()`、`attachmentImages` / `sourceFiles` / `allFiles`(cover.jpeg 除外)、`listMode = postFileListMode || noImageMode`、`lightboxIndex`
 - 副作用の詳細: `pawkemo-current-post-context` を sessionStorage に保存、`download-progress` を listen、`visibilitychange` / `focus` で外部ページの画像一覧を回収、`excludeFanboxCover` を `updateSettings` で永続化
-- 失敗時: 詳細取得失敗は `ErrorBox` + 再試行。お気に入り 401 はボタン非表示(`fav == "none"`)、その他は `err` 表示。フラグは 409/`already` を重複として表示。保存は `failDownload` とメッセージ表示
+- 詳細取得失敗は `ErrorBox` と再試行を表示します。お気に入り 401 はボタンを隠し、それ以外の失敗は `err` を表示します。フラグは 409/`already` を重複として表示し、保存失敗は型付きの結果からメッセージを表示します。
 
 ### src/pages/SettingsPage.tsx
 設定画面。表示・投稿・言語・接続・データ・キャッシュ・アカウント・情報・診断のセクションを切り替えます。
@@ -1017,7 +1014,7 @@ Full 診断。ログフォルダー、バックアップ dump、pkv 疎通、iOS
 - 失敗時: 結果種別ごとに翻訳メッセージを表示。例外は `settings.failedMsg` に集約。`filePickerBusy` 中は操作を無視
 
 ### src/components/DownloadFab.tsx
-常時表示の保存ボタン(右下)と進捗パネル。状態は `download-status.ts` から購読します。
+常時表示の保存ボタンと進捗・履歴パネル。状態は `downloads/status.ts` から購読します。
 
 | 名前 | シグネチャ | 戻り値 | 説明 | 副作用 |
 |---|---|---|---|---|
@@ -1118,8 +1115,8 @@ Full 診断。ログフォルダー、バックアップ dump、pkv 疎通、iOS
 | `clear_creator_icon_cache` | `icons.ts` `clearIconCache` | なし | `number`(削除件数) |
 | `creator_icon_cache_info` | `icons.ts` `creatorIconInfo` | なし | `{ count: number; bytes: number }` |
 | `fetch_post_thumbnail` | `post-thumbnail-cache.ts` `cropThumbnail` | `{ path: string }` | `ArrayBuffer \| number[]` |
-| `download_post_images` | `post-download.ts` `downloadArticleImages` | `{ creatorName; service; creatorId; referer; images: DownloadImage[]; pages: string[]; sessionKey: string \| null; imageReferer: string \| null }` | `DownloadSummary` |
-| `cancel_download` | `post-download.ts` `cancelImageDownload` | なし | `void` |
+| `download_post_images` | `downloads/controller.ts` → ネイティブアダプター | `{ creatorName; service; creatorId; referer; images: DownloadImage[]; pages: string[]; sessionKey: string \| null; imageReferer: string \| null }` | `DownloadSummary` |
+| `cancel_download` | `downloads/controller.ts` → ネイティブアダプター | なし | `void` |
 | `set_android_launcher_icon` | `app-icon.ts` `syncAppIcon` | `{ light: boolean }` | `void` |
 | `plugin:app-icon\|is_supported` | `app-icon.ts` | なし | `{ value: boolean }` |
 | `plugin:app-icon\|get_name` | `app-icon.ts` | なし | `{ value: string \| null }` |
@@ -1129,7 +1126,7 @@ Full 診断。ログフォルダー、バックアップ dump、pkv 疎通、iOS
 | `debug_open_log_folder` | `native-debug-log.ts` `debugOpenLogFolder` | なし | `string`(フォルダーパス) |
 
 - `@tauri-apps/api/app` の API(コマンドではない): `getVersion()` を `LoginPage` / `SettingsPage` / `http-user-agent` / `external-page-diagnostics` が、`onBackButtonPress` と `exit(0)` を `platform/families/mobile.ts` の `lifecycle` が使用します
-- イベント購読(`@tauri-apps/api/event` の `listen`): `download-progress` のみ。`pages/PostPage.tsx` が `downloadState === "running"` の間だけ購読し、payload `{ done: number; total: number }` で画面と `download-status` を更新して解除します
+- 共通ネイティブアダプターが `download-progress` を購読します。App に配線された保存コントローラーが通知を受け、進捗ストアを更新します。
 - 送信側(Rust)のイベント名・payload は [API.md](../API.md) を参照してください
 
 ### アプリ内イベント(window)
@@ -1154,6 +1151,7 @@ Full 診断。ログフォルダー、バックアップ dump、pkv 疎通、iOS
 | `follows.ts` | localStorage | `pawkemo-follows-migrated-to-account` | 初回移行済みフラグ(`"1"`) |
 | `components/FollowButton.tsx` | localStorage | `pawkemo-follows` | 索引から得た名前で一覧を直接更新 |
 | `history.ts` | localStorage | `pawkemo-search-history` | 検索履歴(最大 20 件) |
+| `downloads/history.ts` | localStorage | `pawkemo-download-history` | 保存結果の履歴（最大 100 件） |
 | `pages/FavoritesPage.tsx` | localStorage | `pawkemo-fav-tab` | 選択タブ(`follows` / `account`) |
 | `hooks.ts` | sessionStorage | `pawkemo-scroll` | 画面キーごとのスクロール位置マップ |
 | `pages/PostPage.tsx` | sessionStorage | `pawkemo-current-post-context` | 開いた投稿の `service` / `creatorId` / `postId` / `openedAt` |
