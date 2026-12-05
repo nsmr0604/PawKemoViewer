@@ -427,6 +427,15 @@ private enum ExternalViewTrace {
 #endif
 
 private final class ExternalViewPlugin: Plugin {
+#if targetEnvironment(simulator) && PKV_SIMULATOR_SMOKE
+    override func load(webview: WKWebView) {
+        guard ProcessInfo.processInfo.arguments.contains("--external-view-smoke") else { return }
+        Task { @MainActor in
+            await ExternalViewSimulatorSmoke.run(main: webview) { self.manager.viewController }
+        }
+    }
+#endif
+
     @objc public func openBrowser(_ invoke: Invoke) throws {
         let args = try invoke.parseArgs(BrowserArguments.self)
         guard let url = URL(string: args.url) else {

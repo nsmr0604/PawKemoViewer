@@ -13,6 +13,7 @@ rust-version = "1.90"
 [features]
 debug-diag = ["tauri-plugin-external-view/debug-diag"]
 macos-installed-smoke = []
+ios-simulator-smoke = ["tauri-plugin-external-view/simulator-smoke"]
 
 [lib]
 name = "pawkemoviewer_lib"

@@ -13,6 +13,10 @@ on:
         description: "言語ファイル検証用のアプリ ID でビルド (デバッグ・成果物のみ)"
         type: boolean
         default: false
+      simulator_smoke:
+        description: "iOS Simulator で外部ビューを検証 (署名と配布なし)"
+        type: boolean
+        default: false
       artifact_only:
         description: "成果物を Actions にのみ保存"
         type: boolean
@@ -20,7 +24,7 @@ on:
 
 # 同一ブランチの新しい iOS ビルドを優先し、古い実行中ビルドはキャンセルする
 concurrency:
-  group: ios-build-${{ github.ref }}-${{ inputs.release == true && 'release' || 'debug' }}-${{ inputs.locale_test && 'validation' || 'standard' }}
+  group: ios-build-${{ github.ref }}-${{ inputs.release == true && 'release' || 'debug' }}-${{ inputs.simulator_smoke && 'simulator' || inputs.locale_test && 'validation' || 'standard' }}
   cancel-in-progress: ${{ inputs.release != true }}
 
 permissions:
@@ -49,9 +53,9 @@ jobs:
           persist-credentials: false
 
       - name: 製品版と検証モードの同時指定を拒否
-        if: inputs.release && inputs.locale_test
+        if: inputs.release && (inputs.locale_test || inputs.simulator_smoke)
         run: |
-          echo "locale_test requires a debug build" >&2
+          echo "Validation requires a debug build" >&2
           exit 1
 
       - name: Show recent commits
@@ -80,6 +84,10 @@ jobs:
           toolchain: "1.100.0"
           # iOS 端末 (arm64) 向けの rust std を入れる
           targets: aarch64-apple-ios
+
+      - name: Install the Rust simulator target
+        if: inputs.simulator_smoke
+        run: rustup target add aarch64-apple-ios-sim
 
       - name: Install XcodeGen
         # npx tauri ios init が Xcode プロジェクトを生成するのに必要
@@ -157,6 +165,7 @@ jobs:
           grep -n 'ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS' PawKemoViewer.xcodeproj/project.pbxproj
 
       - name: Build unsigned iOS IPA (device / arm64)
+        if: "!inputs.simulator_smoke"
         # 既定 target = aarch64 (iOS 端末)。--no-sign で CODE_SIGNING_ALLOWED=NO の
         # archive を作り、PawKemoViewer.ipa を生成する (Apple Developer 不要)。
         run: |
@@ -167,6 +176,7 @@ jobs:
           fi
 
       - name: Collect unsigned IPA
+        if: "!inputs.simulator_smoke"
         run: |
           set -euo pipefail
           VER=$(node -p "require('./package.json').version")
@@ -185,6 +195,7 @@ jobs:
           ls -la dist-ios
 
       - name: Verify external-view diagnostics in the IPA
+        if: "!inputs.simulator_smoke"
         env:
           EXPECT_EXTERNAL_DIAG: ${{ inputs.release == true && '0' || '1' }}
         run: |
@@ -209,6 +220,7 @@ jobs:
           PYTHON
 
       - name: Verify Files integration and app icons in the IPA
+        if: "!inputs.simulator_smoke"
         run: |
           python3 - dist-ios/*.ipa <<'PYTHON'
           import plistlib
@@ -244,15 +256,25 @@ jobs:
           PYTHON
 
       - name: Upload iOS artifact
+        if: "!inputs.simulator_smoke"
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: pawchive-ios
           path: dist-ios/*.ipa
           if-no-files-found: error
 
+      - name: Build Simulator app
+        if: inputs.simulator_smoke
+        run: npx tauri ios build --target aarch64-sim --no-sign --features debug-diag,ios-simulator-smoke
+
+      - name: Verify the external view on iOS Simulator
+        if: inputs.simulator_smoke
+        timeout-minutes: 10
+        run: bash scripts/ci/ios-simulator-smoke.sh
+
   publish:
     needs: build
-    if: inputs.artifact_only != true && inputs.locale_test != true && (inputs.release != true || github.ref == 'refs/heads/main')
+    if: inputs.artifact_only != true && inputs.locale_test != true && inputs.simulator_smoke != true && (inputs.release != true || github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
