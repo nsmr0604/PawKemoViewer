@@ -1,0 +1,192 @@
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import { createHash } from "node:crypto"
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { setTimeout as sleep } from "node:timers/promises"
+
+const gallery = "https://www.w3.org/People/mimasa/test/imgformat/"
+const post = "#/post/fanbox/219917/12926610"
+const samples = [
+  ["w3c_home.png", "2b77bd4345f8db03932c3d002e0f52fa9e7989deb4e85a7c12f7f5f8c81cfe89"],
+  ["w3c_home.jpg", "12be6cf1c26b883fa0395fc9dac0138bcb111ebb8e7b92add4cef096e1540ed2"],
+]
+const inspector = "127.0.0.1:9230"
+assert.equal(process.platform, "linux", "This check requires an installed Linux DEB")
+
+async function waitFor(description, check, timeout = 30_000) {
+  const deadline = Date.now() + timeout
+  while (Date.now() < deadline) {
+    const result = await check()
+    if (result) return result
+    await sleep(250)
+  }
+  throw new Error(description)
+}
+
+async function targets() {
+  try {
+    const response = await fetch(`http://${inspector}/`, { signal: AbortSignal.timeout(2_000) })
+    return [...(await response.text()).matchAll(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)].flatMap(([row]) => {
+      const path = row.match(/\/socket\/\d+\/\d+\/WebPage/i)?.[0]
+      return path ? [{ path, row }] : []
+    })
+  } catch {
+    return []
+  }
+}
+
+async function connect(path) {
+  const ws = new WebSocket(`ws://${inspector}${path}`)
+  let target
+  let id = 0
+  const pending = new Map()
+  ws.addEventListener("message", ({ data }) => {
+    const envelope = JSON.parse(data)
+    if (envelope.method === "Target.targetCreated") target = envelope.params.targetInfo.targetId
+    if (envelope.method !== "Target.dispatchMessageFromTarget") return
+    const reply = JSON.parse(envelope.params.message)
+    pending.get(reply.id)?.(reply)
+  })
+  try {
+    await waitFor("WebKit Inspector did not attach", () => target, 8_000)
+  } catch (error) {
+    ws.close()
+    throw error
+  }
+  return {
+    close: () => ws.close(),
+    alive: () => ws.readyState === WebSocket.OPEN,
+    evaluate(expression) {
+      const request = ++id
+      return new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          pending.delete(request)
+          reject(new Error("WebKit Inspector evaluation timed out"))
+        }, 6_000)
+        pending.set(request, (reply) => {
+          clearTimeout(timeout)
+          pending.delete(request)
+          if (reply.error || reply.result?.wasThrown) {
+            reject(new Error(reply.error?.message ?? reply.result.result.description))
+          } else {
+            resolve(reply.result.result.value)
+          }
+        })
+        ws.send(JSON.stringify({
+          id: ++id,
+          method: "Target.sendMessageToTarget",
+          params: {
+            targetId: target,
+            message: JSON.stringify({
+              id: request,
+              method: "Runtime.evaluate",
+              params: { expression, returnByValue: true },
+            }),
+          },
+        }))
+      })
+    },
+  }
+}
+
+async function files(directory) {
+  return readdir(directory, { recursive: true }).catch((error) => {
+    if (error.code === "ENOENT") return []
+    throw error
+  })
+}
+
+const profile = await mkdtemp(join(tmpdir(), "pkv-external-smoke-"))
+const config = join(profile, "config")
+const download = join(profile, "Downloads")
+await mkdir(config)
+await mkdir(download)
+await writeFile(join(config, "user-dirs.dirs"), `XDG_DOWNLOAD_DIR="${download}"\n`)
+const app = spawn("/usr/bin/pawkemoviewer", [], {
+  env: {
+    ...process.env,
+    HOME: profile,
+    XDG_CONFIG_HOME: config,
+    XDG_DATA_HOME: join(profile, "data"),
+    XDG_CACHE_HOME: join(profile, "cache"),
+    WEBKIT_DISABLE_DMABUF_RENDERER: "1",
+    WEBKIT_INSPECTOR_HTTP_SERVER: inspector,
+  },
+  stdio: "inherit",
+})
+const exited = new Promise((resolve) => app.once("exit", resolve))
+const sessions = []
+try {
+  const mainTarget = await waitFor("Main WebView could not be inspected", async () => (await targets())[0])
+  const main = await connect(mainTarget.path)
+  sessions.push(main)
+  await waitFor("Initial age confirmation did not load", () => main.evaluate(
+    "Boolean(document.querySelector('.age-gate .btn-primary'))",
+  ))
+  await main.evaluate(`(() => {
+    document.querySelector('.age-gate .btn-primary').click();
+    location.hash = ${JSON.stringify(post)};
+  })()`)
+  const title = await waitFor("Source post did not load", () => main.evaluate(
+    "document.querySelector('.post-content') && document.querySelector('.post-title')?.textContent",
+  ))
+  await main.evaluate(`(() => {
+    const link = document.createElement('a');
+    link.href = ${JSON.stringify(gallery)};
+    link.dataset.externalUrl = link.href;
+    link.textContent = 'External save fixture';
+    document.querySelector('.post-content').prepend(link);
+    link.click();
+  })()`)
+  const externalTarget = await waitFor("Gallery WebView could not be inspected", async () =>
+    (await targets()).find(({ path, row }) => path !== mainTarget.path && /imgformat|img format test/i.test(row)))
+  const external = await connect(externalTarget.path)
+  sessions.push(external)
+  await waitFor("Gallery toolbar did not load", () => external.evaluate(`
+    document.readyState === 'complete' && Boolean(document.querySelector('#__pawkemo_bar'))`))
+  await external.evaluate(`(() => {
+    for (const name of ${JSON.stringify(samples.map(([name]) => name))}) {
+      const image = document.createElement('img');
+      image.src = new URL('img/' + name, ${JSON.stringify(gallery)}).href;
+      document.body.append(image);
+    }
+  })()`)
+  const filesBefore = new Set(await files(download))
+  for (const [index, [name, hash]] of samples.entries()) {
+    const url = new URL("img/" + name, gallery).href
+    assert.equal(await external.evaluate(`(() => {
+      const button = (label) => [...document.querySelectorAll('button')].find(b => b.textContent === label);
+      button('画像を保存')?.click();
+      button('すべて解除')?.click();
+      const tile = [...document.querySelectorAll('button')].find(b => b.querySelector('img')?.src === ${JSON.stringify(url)});
+      if (!tile) return false;
+      tile.click();
+      const save = button('保存 (1)');
+      if (!save) return false;
+      save.click();
+      return true;
+    })()`), true, `Image selection failed: ${name}`)
+    await waitFor(`Successful external history entry missing: ${name}`, () => main.evaluate(`
+      JSON.parse(localStorage.getItem('pawkemo-download-history') || '[]')
+        .filter(row => row.source === 'external' && row.result === 'done' && row.saved === 1).length === ${index + 1}
+    `))
+    const file = (await files(download)).find((item) => !filesBefore.has(item) && item.endsWith(name))
+    assert.ok(file, `Expected file was not saved: ${name}`)
+    assert.equal(createHash("sha256").update(await readFile(join(download, file))).digest("hex"), hash)
+    assert.equal(await external.evaluate("document.querySelector('#__pawkemo_bar')?.firstChild.textContent"), gallery)
+    assert.ok(external.alive(), "The original external WebView was closed")
+    console.log(`PASS: Linux saved ${name} with the external WebView open`)
+  }
+  await external.evaluate(`setTimeout(() => document.querySelector('#__pawkemo_bar button:last-child').click(), 100)`)
+  await waitFor("Explicit close did not dismiss the external WebView", () => !external.alive())
+  assert.equal(await main.evaluate("location.hash"), post)
+  assert.equal(await main.evaluate("document.querySelector('.post-title')?.textContent"), title)
+  console.log("PASS: Linux returned to the original post after explicitly closing the external WebView")
+} finally {
+  for (const session of sessions) session.close()
+  app.kill()
+  await exited
+  await rm(profile, { recursive: true, force: true })
+}
