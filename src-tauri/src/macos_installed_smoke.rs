@@ -41,7 +41,7 @@ pub fn start(app: AppHandle) {
 fn wait_for<T>(label: &str, mut predicate: impl FnMut() -> Check<Option<T>>) -> Check<T> {
     let deadline = Instant::now() + Duration::from_secs(40);
     while Instant::now() < deadline {
-        if let Some(result) = predicate()? {
+        if let Some(result) = predicate().map_err(|error| format!("{label}: {error}"))? {
             return Ok(result);
         }
         thread::sleep(Duration::from_millis(200));
@@ -56,9 +56,12 @@ fn evaluate(window: &WebviewWindow, script: impl Into<String>) -> Check<Value> {
             let _ = sender.send(result);
         })
         .map_err(|error| error.to_string())?;
-    let result = receiver
-        .recv_timeout(Duration::from_secs(8))
-        .map_err(|error| error.to_string())?;
+    let result = match receiver.recv_timeout(Duration::from_secs(8)) {
+        Ok(result) => result,
+        // Wry queues the script without its callback before the initial navigation completes.
+        Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(Value::Null),
+        Err(error) => return Err(error.to_string()),
+    };
     if result.is_empty() {
         return Ok(Value::Null);
     }
@@ -238,7 +241,9 @@ fn check(app: &AppHandle) -> Check<()> {
             &echo,
             r#"(() => {
             try {
-                const headers = JSON.parse(document.querySelector('pre')?.textContent ?? document.body?.innerText).headers;
+                    const page = document.body?.cloneNode(true);
+                    page?.querySelector('#__pawkemo_bar')?.remove();
+                    const headers = JSON.parse(page?.querySelector('pre')?.textContent ?? page?.textContent).headers;
                 return Object.entries(headers).find(([name]) => name.toLowerCase() === 'referer')?.[1] ?? null;
             } catch { return null; }
         })()"#,
