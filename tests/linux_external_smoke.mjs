@@ -132,14 +132,15 @@ try {
   const title = await waitFor("Source post did not load", () => main.evaluate(
     "document.querySelector('.post-content') && document.querySelector('.post-title')?.textContent",
   ))
-  await main.evaluate(`(() => {
+  const openExternal = (url) => main.evaluate(`(() => {
     const link = document.createElement('a');
-    link.href = ${JSON.stringify(gallery)};
+    link.href = ${JSON.stringify(url)};
     link.dataset.externalUrl = link.href;
     link.textContent = 'External save fixture';
     document.querySelector('.post-content').prepend(link);
     link.click();
   })()`)
+  await openExternal(gallery)
   const externalTarget = await waitFor("Gallery WebView could not be inspected", async () =>
     (await targets()).find(({ path, row }) => path !== mainTarget.path && /imgformat|img format test/i.test(row)))
   const external = await connect(externalTarget.path)
@@ -184,6 +185,28 @@ try {
   assert.equal(await main.evaluate("location.hash"), post)
   assert.equal(await main.evaluate("document.querySelector('.post-title')?.textContent"), title)
   console.log("PASS: Linux returned to the original post after explicitly closing the external WebView")
+
+  const echoUrl = "https://httpbin.org/headers?pawchive-smoke=" + Date.now()
+  await openExternal(echoUrl)
+  const echoTarget = await waitFor("Header echo WebView did not load", async () =>
+    (await targets()).find(({ path, row }) => path !== mainTarget.path && row.includes("httpbin.org/headers")))
+  const echo = await connect(echoTarget.path)
+  sessions.push(echo)
+  const referer = await waitFor("Header echo did not show the Referer", () => echo.evaluate(`(() => {
+    const copy = document.body?.cloneNode(true);
+    if (!copy) return null;
+    copy.querySelector('#__pawkemo_bar')?.remove();
+    try {
+      const headers = JSON.parse(copy.textContent).headers;
+      return Object.entries(headers).find(([name]) => name.toLowerCase() === 'referer')?.[1];
+    } catch {
+      return null;
+    }
+  })()`))
+  assert.match(referer, /^https:\/\/www\.fanbox\.cc\/(?:@[^/]+\/)?posts\/12926610$/)
+  console.log("PASS: Linux sent the original FANBOX post URL as the initial Referer")
+  await echo.evaluate(`setTimeout(() => document.querySelector('#__pawkemo_bar button:last-child').click(), 100)`)
+  await waitFor("Explicit close did not dismiss the header echo WebView", () => !echo.alive())
 } finally {
   for (const session of sessions) session.close()
   app.kill()
