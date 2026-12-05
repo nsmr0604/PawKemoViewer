@@ -9,6 +9,15 @@ enum ExternalViewSimulatorSmoke {
     private static let post = "#/post/fanbox/219917/12926610"
     private static let gallery = "https://www.w3.org/People/mimasa/test/imgformat/"
     private static let echo = "https://httpbin.org/headers"
+    private static let readHeaders = """
+    (() => {
+      try {
+        const payload = document.querySelector('pre')?.textContent ?? document.body.innerText;
+        return Object.fromEntries(Object.entries(JSON.parse(payload).headers)
+          .map(([key, value]) => [key.toLowerCase(), value]));
+      } catch { return null; }
+    })()
+    """
     private static let samples = [
         ("w3c_home.png", "2b77bd4345f8db03932c3d002e0f52fa9e7989deb4e85a7c12f7f5f8c81cfe89"),
         ("w3c_home.jpg", "12be6cf1c26b883fa0395fc9dac0138bcb111ebb8e7b92add4cef096e1540ed2"),
@@ -100,6 +109,34 @@ enum ExternalViewSimulatorSmoke {
         return Set(entries.compactMap { $0 as? URL })
     }
 
+    private static func checkFileHeaders(main: WKWebView, report: inout [String]) async throws {
+        let samples = [
+            ("https://www.fanbox.cc/posts/12926610", "https://www.fanbox.cc"),
+            ("https://www.patreon.com/posts/123", "https://www.patreon.com"),
+        ]
+        for (referer, origin) in samples {
+            guard var receiver = URLComponents(string: echo),
+                  var proxy = URLComponents(string: "pkv://localhost/file") else {
+                throw Failure("Invalid file header fixture")
+            }
+            receiver.queryItems = [URLQueryItem(name: "pawchive-smoke", value: UUID().uuidString)]
+            proxy.queryItems = [
+                URLQueryItem(name: "u", value: receiver.url?.absoluteString),
+                URLQueryItem(name: "r", value: referer),
+            ]
+            guard let url = proxy.url else { throw Failure("Invalid proxy request") }
+            main.load(URLRequest(url: url))
+            let headers: [String: String] = try await waitFor("File headers from receiver") {
+                guard main.url == url, !main.isLoading else { return nil }
+                return try await evaluate(main, readHeaders) as? [String: String]
+            }
+            guard headers["referer"] == referer, headers["origin"] == origin else {
+                throw Failure("File receiver saw unexpected Referer or Origin for \(origin)")
+            }
+            report.append("PASS: iOS file receiver saw the expected Referer and Origin for \(origin)")
+        }
+    }
+
     private static func check(
         main: WKWebView,
         host: () -> UIViewController?,
@@ -180,21 +217,16 @@ enum ExternalViewSimulatorSmoke {
         report.append("PASS: iOS returned to the original post after Close")
 
         let (echoNavigation, receiver) = try await open(main: main, host: presenter, url: echo)
-        let referer = try await waitFor("Initial Referer from receiver") {
-            try await evaluate(receiver, """
-            (() => {
-              try {
-                const headers = JSON.parse(document.querySelector('pre')?.textContent ?? document.body.innerText).headers;
-                return Object.entries(headers).find(([key]) => key.toLowerCase() === 'referer')?.[1] ?? null;
-              } catch { return null; }
-            })()
-            """) as? String
+        let referer: String = try await waitFor("Initial Referer from receiver") {
+            let received = try await evaluate(receiver, readHeaders) as? [String: String]
+            return received?["referer"]
         }
         guard referer.hasPrefix("https://www.fanbox.cc/"), referer.hasSuffix("/posts/12926610") else {
             throw Failure("Receiver did not see the full FANBOX post Referer")
         }
         report.append("PASS: iOS sent the full FANBOX post Referer")
         try await close(echoNavigation, host: presenter)
+        try await checkFileHeaders(main: main, report: &report)
     }
 }
 #endif

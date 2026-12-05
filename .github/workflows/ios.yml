@@ -264,13 +264,19 @@ jobs:
           if-no-files-found: error
 
       - name: Build Simulator app
+        id: simulator_build
         if: inputs.simulator_smoke
         run: npx tauri ios build --target aarch64-sim --no-sign --features debug-diag,ios-simulator-smoke
 
-      - name: Verify the external view on iOS Simulator
-        if: inputs.simulator_smoke
+      - name: Verify the external view on iPhone Simulator
+        if: inputs.simulator_smoke && steps.simulator_build.outcome == 'success'
         timeout-minutes: 10
-        run: bash scripts/ci/ios-simulator-smoke.sh
+        run: bash scripts/ci/ios-simulator-smoke.sh iPhone
+
+      - name: Verify the external view on iPad Simulator
+        if: inputs.simulator_smoke && !cancelled() && steps.simulator_build.outcome == 'success'
+        timeout-minutes: 10
+        run: bash scripts/ci/ios-simulator-smoke.sh iPad
 
   publish:
     needs: build
