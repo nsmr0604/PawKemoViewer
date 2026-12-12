@@ -1,6 +1,6 @@
 [package]
 name = "pawkemoviewer"
-version = "0.6.2"
+version = "0.6.3"
 description = "PawKemoViewer"
 authors = ["PawKemo-Viewer"]
 license = "MIT"
