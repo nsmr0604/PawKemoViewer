@@ -5,6 +5,9 @@ mod downloads;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod external_page_desktop;
 
+#[cfg(all(target_os = "macos", feature = "macos-installed-smoke"))]
+mod macos_installed_smoke;
+
 use tauri::Manager;
 use reqwest::header::{
     HeaderMap,
@@ -1398,6 +1401,13 @@ pub fn run() {
         .plugin(tauri_plugin_external_view::init());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_downloads_store::init());
+    #[cfg(all(target_os = "macos", feature = "macos-installed-smoke"))]
+    let builder = builder.setup(|app| {
+        if std::env::args().any(|arg| arg == "--native-external-smoke") {
+            macos_installed_smoke::start(app.handle().clone());
+        }
+        Ok(())
+    });
     #[cfg(target_os = "ios")]
     let builder = builder.setup(|app| {
         if let Err(error) = locale_storage::prepare_ios_files_directory(app.handle()) {

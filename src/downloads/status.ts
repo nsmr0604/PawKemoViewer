@@ -1,4 +1,7 @@
 /** 一括保存の進捗を、どの画面からでも見られるようにする小さなストア */
+import { classifyDownload, type DownloadRecord } from "../domain/download-history"
+import type { DownloadOutcome } from "../domain/download"
+import { recordDownload } from "./history"
 
 export type DownloadPhase = "idle" | "running" | "done" | "error"
 
@@ -8,7 +11,7 @@ export interface DownloadStatus {
   total: number
   saved: number
   failed: number
-  message: string
+  outcome: DownloadOutcome | null
   updatedAt: number
 }
 
@@ -18,12 +21,13 @@ const initial: DownloadStatus = {
   total: 0,
   saved: 0,
   failed: 0,
-  message: "",
+  outcome: null,
   updatedAt: 0,
 }
 
 let status: DownloadStatus = initial
 const listeners = new Set<() => void>()
+let target: Pick<DownloadRecord, "creator" | "source"> | null = null
 
 export function getDownloadStatus(): DownloadStatus {
   return status
@@ -42,8 +46,11 @@ function update(patch: Partial<DownloadStatus>) {
 }
 
 /** 保存を開始した */
-export function startDownload(total: number) {
-  update({ phase: "running", done: 0, total, saved: 0, failed: 0, message: "" })
+export function startDownload(total: number, source: NonNullable<typeof target>) {
+  if (status.phase === "running") return false
+  target = source
+  update({ phase: "running", done: 0, total, saved: 0, failed: 0, outcome: null })
+  return true
 }
 
 /** 進捗 (Rust の download-progress イベント) */
@@ -53,25 +60,22 @@ export function reportDownloadProgress(done: number, total: number) {
 }
 
 /** 保存が終わった (中止を含む) */
-export function finishDownload(options: {
-  saved: number
-  failed: number
-  message: string
-  cancelled?: boolean
-}) {
-  const { saved, failed, message, cancelled } = options
+export function completeDownload(outcome: DownloadOutcome) {
+  if (!target) return
+  const source = target
+  target = null
+  const summary = outcome.kind === "finished" ? outcome.summary : null
+  const saved = summary?.saved ?? 0
+  const failed = summary?.failed.length ?? 0
+  const result = summary ? classifyDownload(failed, summary.cancelled) : "error"
   update({
-    phase: cancelled || failed === 0 ? "done" : "error",
+    phase: result === "error" ? "error" : "done",
     saved,
     failed,
-    message,
-    done: status.total,
+    outcome,
+    done: summary ? status.total : status.done,
   })
-}
-
-/** 保存を開始できなかった */
-export function failDownload(message: string) {
-  update({ phase: "error", message })
+  recordDownload({ ...source, finishedAt: status.updatedAt, result, saved, failed })
 }
 
 /** 表示を初期状態に戻す */

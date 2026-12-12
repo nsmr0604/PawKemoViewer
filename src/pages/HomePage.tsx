@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { getSettings, updateSettings, SETTINGS_CHANGED_EVENT } from "../api"
 import type { PawPost } from "../types"
 import { PostGrid } from "../components/PostGrid"
+import { PostViewMode } from "../components/PostViewMode"
+import { NavIcon } from "../components/NavIcon"
 import { ErrorBox } from "../components/Feedback"
 import { useNavigate } from "../router"
 import { useScrollMemory } from "../hooks"
@@ -122,7 +124,7 @@ export function HomePage({ query }: { query: URLSearchParams }) {
     <div className="page home-page">
       <h1 className="page-title home-title">{t("home.browseTitle")}</h1>
       <div className="discovery-panel">
-        <form className="search-bar" role="search" onSubmit={submit}>
+        <form className="search-bar discovery-search" role="search" onSubmit={submit}>
           <input
             ref={searchInput}
             type="search"
@@ -137,6 +139,7 @@ export function HomePage({ query }: { query: URLSearchParams }) {
             }}
           />
           <button type="submit" className="btn btn-primary">
+            <NavIcon name="search" />
             {t("common.search")}
           </button>
         </form>
@@ -187,33 +190,14 @@ export function HomePage({ query }: { query: URLSearchParams }) {
         {tooShort && <div className="hint-row">{t("home.tooShort")}</div>}
         {q && !tooShort && (
           <div className="hint-row">
-            <span>{t("home.results", { q })}</span>
+            <h2 className="feed-title">{t("home.results", { q })}</h2>
             <button className="btn btn-ghost" onClick={() => nav("/", true)}>
               {t("common.clear")}
             </button>
           </div>
         )}
         {!q && <h2 className="feed-title">{t("home.latestTitle")}</h2>}
-        <div className="view-mode-toggles" role="group" aria-label={t("home.viewMode")}>
-          <button
-            type="button"
-            className={`btn-icon ${viewMode === "grid" ? "active" : ""}`}
-            onClick={() => toggleViewMode("grid")}
-            aria-pressed={viewMode === "grid"}
-            title={t("common.grid")}
-          >
-            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 2h6v6H2zM12 2h6v6h-6zM2 12h6v6H2zM12 12h6v6h-6z" /></svg>
-          </button>
-          <button
-            type="button"
-            className={`btn-icon ${viewMode === "list" ? "active" : ""}`}
-            onClick={() => toggleViewMode("list")}
-            aria-pressed={viewMode === "list"}
-            title={t("common.list")}
-          >
-            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 4h14M3 10h14M3 16h14" /></svg>
-          </button>
-        </div>
+        <PostViewMode value={viewMode} onChange={toggleViewMode} />
       </div>
       {error !== null && <ErrorBox error={error} onRetry={() => load(offset, offset === 0)} />}
       {!tooShort && (

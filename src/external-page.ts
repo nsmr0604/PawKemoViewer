@@ -1,27 +1,9 @@
-import { invoke } from "@tauri-apps/api/core"
 import { DEBUG_DIAG } from "./build-flags"
 import { isAllowedExternalPageUrl } from "./external-page-url"
 import { traceExternalPage, traceExternalPageError } from "./external-page-diagnostics"
 import { getPlatformRuntime } from "./platform/runtime"
+import type { ExternalPageContext, ExternalPageDownload } from "./platform/contracts"
 
-/** 外部ページの「画像を保存」でアプリへ引き渡される内容 */
-export interface ExternalPageDownload {
-  creatorName?: string
-  service?: string
-  creatorId?: string
-  postId?: string
-  referer?: string
-  pageUrl?: string
-  images: string[]
-}
-
-/** 外部ページを開くときに引き回す投稿の文脈 (保存先のクリエイター名に使う) */
-export interface ExternalPageContext {
-  creatorName: string
-  service: string
-  creatorId: string
-  postId: string
-}
 
 /** 外部ページとして開いてよい URL か。判定は external-page-url に置く。 */
 export { isAllowedExternalPageUrl }
@@ -32,8 +14,8 @@ export { isAllowedExternalPageUrl }
  * 最初のナビゲーションに Referer を付ける (Windows / macOS / Linux)。
  */
 export function canOpenExternalPage(): boolean {
-  const descriptor = getPlatformRuntime().descriptor
-  return descriptor.isNative && descriptor.os !== "unknown"
+  const { descriptor, services } = getPlatformRuntime()
+  return Boolean(services.externalPages && descriptor.os !== "unknown")
 }
 
 /** 元記事 URL を Referer にして、外部ページをネイティブビューで開く */
@@ -46,6 +28,8 @@ export async function openExternalPage(
     if (DEBUG_DIAG) traceExternalPage("external_page_url_rejected")
     return
   }
+  const externalPages = getPlatformRuntime().services.externalPages
+  if (!externalPages) return
   const args = {
     url,
     referer,
@@ -58,7 +42,7 @@ export async function openExternalPage(
     traceExternalPage("invoke_started")
     const timer = setTimeout(() => traceExternalPage("invoke_pending"), 5000)
     try {
-      await invoke("open_external_page", args)
+      await externalPages.open(args)
       traceExternalPage("invoke_resolved")
     } catch (error) {
       traceExternalPageError(error)
@@ -68,7 +52,7 @@ export async function openExternalPage(
     }
     return
   }
-  await invoke("open_external_page", args)
+  await externalPages.open(args)
 }
 
 /**
@@ -78,7 +62,7 @@ export async function openExternalPage(
 export async function takeExternalPageImages(): Promise<ExternalPageDownload | null> {
   if (!canOpenExternalPage()) return null
   try {
-    const payload = await invoke<ExternalPageDownload | null>("take_external_page_images")
+    const payload = await getPlatformRuntime().services.externalPages?.takeImages()
     if (!payload || !Array.isArray(payload.images) || payload.images.length === 0) return null
     return payload
   } catch {

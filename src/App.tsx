@@ -12,12 +12,23 @@ import appIconDark from "../src-tauri/app-icons/dark.png"
 import appIconLight from "../src-tauri/app-icons/light.png"
 import { syncAppIcon } from "./app-icon"
 import { getSettings, SETTINGS_CHANGED_EVENT } from "./api"
-import { loadLocale } from "./i18n"
+import { loadLocale, t } from "./i18n"
 import { resolveLayout, type ResolvedLayout } from "./platform/environment"
 import { getPlatformRuntime } from "./platform/runtime"
 import { AppShell } from "./components/AppShell"
 import { ErrorBox } from "./components/Feedback"
 import { DownloadFab } from "./components/DownloadFab"
+import { observeDownloads } from "./downloads/controller"
+
+function focusPostSearch() {
+  const input = document.querySelector<HTMLInputElement>(".home-page input[type='search']")
+  if (input) {
+    input.focus()
+    input.select()
+  } else {
+    navigate("/?focus=search")
+  }
+}
 
 export default function App() {
   const route = useRoute()
@@ -26,6 +37,7 @@ export default function App() {
   // 設定変更を検知して再レンダリングする (getSettings() はモジュール変数なので
   // これが無いとレイアウトモード等の変更が次の遷移まで反映されない)
   const [settingsRev, setSettingsRev] = useState(0)
+  useEffect(observeDownloads, [])
 
   // 画面幅リスナー
   useEffect(() => {
@@ -125,13 +137,7 @@ export default function App() {
 
       if (layout === "desktop" && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault()
-        const searchInput = document.querySelector<HTMLInputElement>(".home-page input[type='search']")
-        if (searchInput) {
-          searchInput.focus()
-          searchInput.select()
-        } else {
-          navigate("/?focus=search")
-        }
+        focusPostSearch()
         return
       }
       if (isInput) return
@@ -195,12 +201,12 @@ export default function App() {
     case "invalid-post":
       content = (
         <div className="page">
-          <ErrorBox error="投稿URLが不正です。投稿一覧からもう一度開いてください。" />
+          <ErrorBox error={t("post.invalidUrl")} />
         </div>
       )
       break
     case "favorites":
-      content = <FavoritesPage key={settings.sessionKey || "signed-out"} />
+      content = <FavoritesPage key={settings.sessionKey || "signed-out"} section={route.query.get("tab")} />
       break
     case "settings":
       content = <SettingsPage layout={layout} section={route.query.get("section")} />
@@ -214,7 +220,7 @@ export default function App() {
 
   return (
     <AppShell headerIcon={headerIcon} layout={layout} currentPath={route.path} followCount={followCount}
-      hasSession={!!settings.sessionKey} accountId={settings.accountId}>
+      hasSession={!!settings.sessionKey} accountId={settings.accountId} onSearch={focusPostSearch}>
       {content}
       <DownloadFab />
     </AppShell>

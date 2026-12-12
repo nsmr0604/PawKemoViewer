@@ -19,7 +19,7 @@ const modulePath = (path) => relative(root, path).split(sep).join("/")
 const composition = "application/composition.ts"
 const isPresentation = (path) => /^(pages\/|components\/|App\.tsx$|main\.tsx$)/.test(path)
 
-function allows(from, to) {
+function allows(from, to, specifier) {
   if (from.startsWith("domain/")) return to.startsWith("domain/")
   if (from.startsWith("application/") && from !== composition) {
     return to.startsWith("domain/") ||
@@ -31,6 +31,10 @@ function allows(from, to) {
     if (to.startsWith("application/")) return /^application\/[^/]+-repository\.ts$/.test(to)
   }
   if (isPresentation(from) && to.startsWith("infrastructure/")) return false
+  if (from.startsWith("downloads/")) {
+    return !isPresentation(to) && to !== "i18n.ts" &&
+      !/^(react(?:-dom)?(?:\/|$)|@tauri-apps\/)/.test(specifier)
+  }
   if (from.startsWith("platform/") && /^(application|infrastructure)\//.test(to)) return false
   return true
 }
@@ -44,7 +48,7 @@ for (const source of config.fileNames) {
     const name = entry.fileName
     const target = ts.resolveModuleName(name, source, config.options, ts.sys).resolvedModule
     const to = target ? modulePath(target.resolvedFileName) : name
-    if (!allows(from, to)) errors.push(`${from} -> ${name} (${to})`)
+    if (!allows(from, to, name)) errors.push(`${from} -> ${name} (${to})`)
   }
 }
 

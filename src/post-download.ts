@@ -1,24 +1,5 @@
-import { invoke } from "@tauri-apps/api/core"
 import { collectExternalLinks, collectImageUrls, isImageFileUrl } from "./post-image-urls"
-
-/** 保存対象の画像 URL */
-export interface DownloadImage {
-  url: string
-  name?: string
-}
-
-export interface DownloadFailure {
-  url: string
-  reason: string
-}
-
-export interface DownloadSummary {
-  directory: string
-  saved: number
-  skipped: number
-  cancelled: boolean
-  failed: DownloadFailure[]
-}
+import type { DownloadImage } from "./domain/download"
 
 export { isImageFileName, isThumbnailUrl, resolveImageUrl } from "./post-image-urls"
 
@@ -69,32 +50,4 @@ export function collectAttachmentImages(
     images.push({ url: file.url, name: file.name })
   }
   return images
-}
-
-/** 画像をまとめて保存する。保存先は Rust 側で解決する。 */
-export function downloadArticleImages(
-  creatorName: string,
-  service: string,
-  creatorId: string,
-  referer: string,
-  images: DownloadImage[],
-  pages: string[],
-  sessionKey?: string,
-  imageReferer?: string,
-): Promise<DownloadSummary> {
-  return invoke<DownloadSummary>("download_post_images", {
-    creatorName,
-    service,
-    creatorId,
-    referer,
-    images,
-    pages,
-    sessionKey: sessionKey || null,
-    imageReferer: imageReferer || null,
-  })
-}
-
-/** 次のファイル取得前に停止する */
-export function cancelImageDownload(): Promise<void> {
-  return invoke("cancel_download")
 }

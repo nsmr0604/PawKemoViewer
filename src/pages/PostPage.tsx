@@ -1,7 +1,7 @@
 import { getApplication } from "../application/composition"
 import { isValidPostContext } from "../domain/post-identity"
 import { normalizeFanboxSlug, originalPostReferer } from "../domain/post-referer"
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react"
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from "react"
 import { api, apiStatus, getSettings, updateSettings, clearApiCache, normalizeTags, fileUrl, directFileUrl, postUrl, thumbUrl, isVideoFile } from "../api"
 import { setFavoritePost } from "../post-favorites"
 import { CreatorAvatar } from "../components/CreatorAvatar"
@@ -18,9 +18,11 @@ import { logError, logInfo, logWarn } from "../log"
 import { t as tr } from "../i18n"
 import { getPlatformRuntime } from "../platform/runtime"
 import { canOpenExternalPage, isAllowedExternalPageUrl, openExternalPage, takeExternalPageImages } from "../external-page"
-import { failDownload, finishDownload, reportDownloadProgress, startDownload } from "../download-status"
-import { listen } from "@tauri-apps/api/event"
-import { cancelImageDownload, collectArticleImages, collectAttachmentImages, collectExternalPages, downloadArticleImages, isImageFileName, type DownloadImage } from "../post-download"
+import { getDownloadStatus, subscribeDownloadStatus } from "../downloads/status"
+import { saveImages } from "../downloads/controller"
+import { collectArticleImages, collectAttachmentImages, collectExternalPages, isImageFileName } from "../post-download"
+import type { DownloadImage, DownloadOutcome } from "../domain/download"
+import { PostDownloadFeedback } from "../components/PostDownloadFeedback"
 import { parseOriginalPostLink } from "../original-post-link"
 import { resolveOriginalPost } from "../original-post-navigation"
 import { DEBUG_DIAG } from "../build-flags"
@@ -61,10 +63,9 @@ export function PostPage({
   const [loadedFiles, setLoadedFiles] = useState<Set<number>>(() => new Set())
   // 投稿内の画像はサムネイルを初期表示し、操作時に元画像へ一括切替する。
   const [loadOriginalImages, setLoadOriginalImages] = useState(false)
-  const [downloadState, setDownloadState] = useState<"idle" | "running">("idle")
-  const [downloadProgress, setDownloadProgress] = useState({ done: 0, total: 0 })
-  const [downloadMessage, setDownloadMessage] = useState<{ text: string; ok: boolean } | null>(null)
-  const [downloadFailures, setDownloadFailures] = useState<{ host: string; reason: string }[]>([])
+  const downloadProgress = useSyncExternalStore(subscribeDownloadStatus, getDownloadStatus)
+  const isDownloading = downloadProgress.phase === "running"
+  const [downloadResult, setDownloadResult] = useState<DownloadOutcome | "empty" | null>(null)
   /** 一括保存の対象候補 (選ぶ前)。null なら選択 UI は閉じている */
   const [downloadPicker, setDownloadPicker] = useState<{
     article: DownloadImage[]
@@ -172,8 +173,7 @@ export function PostPage({
     setSelectedRevisionId(null)
     // 前の投稿の保存候補・結果を持ち越さない
     setDownloadPicker(null)
-    setDownloadMessage(null)
-    setDownloadState("idle")
+    setDownloadResult(null)
     try {
       const useCases = getApplication().postDetail
       const detail = await useCases.loadPostDetail(context, signal)
@@ -335,22 +335,6 @@ export function PostPage({
     return () => window.removeEventListener("keydown", onKey)
   }, [lightboxIndex, post?.prev, post?.next])
 
-  // 一括保存の進捗イベント。フック順を変えないよう早期 return より前に置く。
-  useEffect(() => {
-    if (downloadState !== "running") return
-    let unlisten: (() => void) | undefined
-    void listen<{ done: number; total: number }>("download-progress", (event) => {
-      setDownloadProgress({ done: event.payload.done, total: event.payload.total })
-      reportDownloadProgress(event.payload.done, event.payload.total)
-    }).then((fn) => {
-      unlisten = fn
-    })
-    return () => {
-      unlisten?.()
-    }
-  }, [downloadState])
-
-  /** 画像 (と外部ページ) を保存し、結果を画面に出す */
   const runDownload = useCallback(
     async (
       images: DownloadImage[],
@@ -360,63 +344,23 @@ export function PostPage({
       imageReferer?: string,
     ) => {
       if (images.length === 0 && pages.length === 0) {
-        setDownloadMessage({ text: tr("post.downloadEmpty"), ok: false })
+        setDownloadResult("empty")
         return
       }
+      const postLoad = currentLoad.current
+      const task = saveImages({
+        ...target,
+        referer,
+        images,
+        pages,
+        sessionKey: getSettings().sessionKey || null,
+        imageReferer: imageReferer || null,
+      })
+      if (!task) return
       setDownloadPicker(null)
-      setDownloadState("running")
-      setDownloadProgress({ done: 0, total: images.length })
-      setDownloadMessage(null)
-      setDownloadFailures([])
-      startDownload(images.length)
-      try {
-        const result = await downloadArticleImages(
-          target.creatorName,
-          target.service,
-          target.creatorId,
-          referer,
-          images,
-          pages,
-          getSettings().sessionKey,
-          imageReferer,
-        )
-        const text = result.cancelled
-          ? tr("post.downloadCancelled", { saved: result.saved })
-          : tr("post.downloadDone", {
-              saved: result.saved,
-              failed: result.failed.length,
-              dir: result.directory,
-            })
-        setDownloadMessage({ text, ok: !result.cancelled && result.failed.length === 0 })
-        finishDownload({
-          saved: result.saved,
-          failed: result.failed.length,
-          message: text,
-          cancelled: result.cancelled,
-        })
-        setDownloadFailures(
-          result.failed.slice(0, 5).map((failure) => {
-            let host = failure.url
-            try {
-              host = new URL(failure.url).host
-            } catch {
-              // URL でない場合はそのまま表示する
-            }
-            return { host, reason: failure.reason }
-          }),
-        )
-        logInfo(
-          `画像ダウンロード saved=${result.saved} failed=${result.failed.length} skipped=${result.skipped} cancelled=${result.cancelled}`,
-        )
-      } catch (error) {
-        const text = tr("post.downloadError", {
-          msg: error instanceof Error ? error.message : String(error),
-        })
-        setDownloadMessage({ text, ok: false })
-        failDownload(text)
-      } finally {
-        setDownloadState("idle")
-      }
+      setDownloadResult(null)
+      const result = await task
+      if (currentLoad.current === postLoad && !postLoad?.signal.aborted) setDownloadResult(result)
     },
     [],
   )
@@ -427,7 +371,7 @@ export function PostPage({
     let active = true
     const consume = async () => {
       if (!active || document.visibilityState !== "visible") return
-      if (downloadState === "running") return
+      if (getDownloadStatus().phase === "running") return
       const payload = await takeExternalPageImages()
       if (!active || !payload) return
       const referer = payload.referer || proxyReferer || originalUrl
@@ -455,7 +399,7 @@ export function PostPage({
       document.removeEventListener("visibilitychange", onChange)
       window.removeEventListener("focus", onChange)
     }
-  }, [runDownload, downloadState, proxyReferer, originalUrl, creator, creatorKey, postContext.service, postContext.creatorId])
+  }, [runDownload, isDownloading, proxyReferer, originalUrl, creator, creatorKey, postContext.service, postContext.creatorId])
 
   if (error) {
     return (
@@ -499,10 +443,10 @@ export function PostPage({
     const article = collectArticleImages(displayPost.content || "", base)
     const pages = collectExternalPages(displayPost.content || "", base)
     if (article.length === 0 && attachmentImages.length === 0 && pages.length === 0) {
-      setDownloadMessage({ text: tr("post.downloadEmpty"), ok: false })
+      setDownloadResult("empty")
       return
     }
-    setDownloadMessage(null)
+    setDownloadResult(null)
     setDownloadSources({ article: true, attachments: true, external: true })
     setDownloadPicker({ article, attachments: attachmentImages, pages })
   }
@@ -517,7 +461,7 @@ export function PostPage({
     const pages = downloadSources.external ? selection.pages : []
     const referer = proxyReferer || originalUrl
     if (!referer) {
-      setDownloadMessage({ text: tr("post.downloadEmpty"), ok: false })
+      setDownloadResult("empty")
       return
     }
     // クリエイター名が未取得のときは Rust 側で service_creatorId を使う
@@ -531,10 +475,6 @@ export function PostPage({
       },
       referer,
     )
-  }
-
-  const cancelDownload = () => {
-    void cancelImageDownload()
   }
 
   const onFlag = async () => {
@@ -593,7 +533,7 @@ export function PostPage({
 
   return (
     <div className="page post-page" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-      <div className="post-title-wrap">
+      <header className="post-title-wrap">
         <h1 className="post-title">{displayPost.title || tr("common.untitled")}</h1>
         <div className="post-meta">
           <button type="button" className="post-creator-link" onClick={() => navigate(`/creator/${postContext.service}/${encodeURIComponent(postContext.creatorId)}`)}>
@@ -629,7 +569,7 @@ export function PostPage({
             </div>
           ) : null
         })()}
-        <div className="creator-actions">
+        <div className="creator-actions post-reading-actions">
           <FollowButton service={postContext.service} id={postContext.creatorId} />
           {sessionKey && faved !== "none" && (
             <button
@@ -641,24 +581,6 @@ export function PostPage({
               {faved === "checking" ? "…" : faved === "yes" ? tr("post.favYes") : faved === "err" ? tr("post.favErrorShort") : tr("post.favNo")}
             </button>
           )}
-          {(post.prev || post.next) && <div className="post-quick-nav">
-            <button
-              className="btn btn-sm"
-              disabled={!post.prev}
-              onClick={() => navPost(post.prev)}
-              title={tr("post.prevTitle")}
-            >
-              {tr("post.prev")}
-            </button>
-            <button
-              className="btn btn-sm"
-              disabled={!post.next}
-              onClick={() => navPost(post.next)}
-              title={tr("post.nextTitle")}
-            >
-              {tr("post.next")}
-            </button>
-          </div>}
           <BrowserLink
             className="btn btn-ghost"
             href={postUrl(postContext.service, postContext.creatorId, postContext.postId)}
@@ -669,7 +591,7 @@ export function PostPage({
             <button
               className="btn"
               onClick={prepareDownload}
-              disabled={downloadState === "running"}
+              disabled={isDownloading}
               title={tr("post.downloadImagesTitle")}
             >
               {tr("post.downloadImages")}
@@ -685,9 +607,19 @@ export function PostPage({
             </BrowserLink>
           )}
         </div>
-      </div>
+        {(post.prev || post.next) && (
+          <div className="post-quick-nav post-reading-navigation" role="group" aria-label={tr("post.navigation")}>
+            <button className="btn" disabled={!post.prev} onClick={() => navPost(post.prev)} title={tr("post.prevTitle")}>
+              {tr("post.prev")}
+            </button>
+            <button className="btn" disabled={!post.next} onClick={() => navPost(post.next)} title={tr("post.nextTitle")}>
+              {tr("post.next")}
+            </button>
+          </div>
+        )}
+      </header>
 
-      {downloadPicker && downloadState === "idle" && (
+      {downloadPicker && !isDownloading && (
         <div className="download-picker" role="group" aria-label={tr("post.downloadPickTitle")}>
           <p className="small">{tr("post.downloadPickTitle")}</p>
           <label>
@@ -742,35 +674,7 @@ export function PostPage({
         </>
       )}
 
-      {downloadState === "running" && (
-        <div className="hint-row" role="status">
-          <span>
-            {downloadProgress.total > 0
-              ? tr("post.downloadProgress", {
-                  done: downloadProgress.done,
-                  total: downloadProgress.total,
-                })
-              : tr("common.loading")}
-          </span>
-          <button className="btn btn-sm" onClick={cancelDownload}>
-            {tr("post.downloadCancel")}
-          </button>
-        </div>
-      )}
-      {downloadMessage && (
-        <div className="hint-row" role="status">
-          <span>{downloadMessage.text}</span>
-        </div>
-      )}
-      {downloadFailures.length > 0 && (
-        <ul className="download-failures small">
-          {downloadFailures.map((failure, index) => (
-            <li key={`${failure.host}-${index}`}>
-              {tr("post.downloadFailure", { host: failure.host, reason: failure.reason })}
-            </li>
-          ))}
-        </ul>
-      )}
+      <PostDownloadFeedback progress={downloadProgress} result={downloadResult} />
 
       {sourceFiles.length > 0 && !listMode && (
         <div className="post-files">

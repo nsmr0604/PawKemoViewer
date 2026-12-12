@@ -11,8 +11,7 @@
 //! ページには `assets/external-page-overlay.js` を差し込み、Android / iOS の
 //! ネイティブ外部ビューと同じ操作 (URL 表示・戻る・画像を保存・閉じる) を提供する。
 //! 「画像を保存」は `document.title` を `pawkemo-save#<JSON>` に変えてアプリへ渡し、
-//! アプリはモバイルと同じ受け渡しファイル (`.external-download.json`) を書いて
-//! ウィンドウを閉じる。
+//! モバイルと同じイベントでメイン画面の保存処理へ渡す。
 //!
 //! プラットフォーム別の Referer 付与:
 //! - Windows: WebView2 の `WebResourceRequested` でヘッダーを差し替える
@@ -29,12 +28,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use tauri::webview::PageLoadEvent;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 static NEXT_LABEL: AtomicU64 = AtomicU64::new(1);
-
-/// 外部ページの受け渡しファイル (モバイルの外部ビューと同じ)
-const QUEUE_FILE: &str = ".external-download.json";
 
 /// ページ側ツールバーからの操作。
 #[derive(Debug, PartialEq)]
@@ -117,7 +113,7 @@ pub fn open(
     let script = include_str!("../assets/external-page-overlay.js")
         .replace("__PAWKEMO_TOKEN__", &token);
 
-    WebviewWindowBuilder::new(
+    let window = WebviewWindowBuilder::new(
         app,
         &label,
         WebviewUrl::App(PathBuf::from("external-blank.html")),
@@ -172,7 +168,11 @@ pub fn open(
     .build()
     .map_err(|error| error.to_string())?;
 
-    let _ = state;
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            forget(&label);
+        }
+    });
     Ok(())
 }
 
@@ -182,7 +182,7 @@ fn forget(label: &str) {
     }
 }
 
-/// 選択された画像をモバイルと同じ受け渡しファイルへ書き、ウィンドウを閉じる。
+/// 選択された画像をメイン画面の保存処理へ渡す。
 fn save_selection(window: &WebviewWindow, label: &str, payload: &str) {
     let images: Vec<String> = match serde_json::from_str(payload) {
         Ok(images) => images,
@@ -201,25 +201,22 @@ fn save_selection(window: &WebviewWindow, label: &str, payload: &str) {
         })
         .collect();
     if images.is_empty() {
-        forget(label);
-        let _ = window.close();
         return;
     }
 
-    let (context, referer) = {
+    let Some((context, referer)) = ({
         let state = PAGES
             .lock()
             .ok()
             .and_then(|pages| pages.get(label).cloned());
-        match state.and_then(|state| {
+        state.and_then(|state| {
             state
                 .lock()
                 .ok()
                 .map(|state| (state.context.clone(), state.referer.clone()))
-        }) {
-            Some(pair) => pair,
-            None => (empty_context(), String::new()),
-        }
+        })
+    }) else {
+        return;
     };
 
     let page_url = window.url().map(|url| url.to_string()).unwrap_or_default();
@@ -233,34 +230,8 @@ fn save_selection(window: &WebviewWindow, label: &str, payload: &str) {
         "images": images,
     });
 
-    match queue_file(&window) {
-        Some(path) => {
-            if let Err(error) = std::fs::write(&path, value.to_string()) {
-                log::warn!("external page queue could not be written: {error}");
-            }
-        }
-        None => log::warn!("external page document directory is unavailable"),
-    }
-
-    forget(label);
-    let _ = window.close();
-}
-
-fn queue_file(window: &WebviewWindow) -> Option<PathBuf> {
-    window
-        .app_handle()
-        .path()
-        .document_dir()
-        .ok()
-        .map(|directory| directory.join(QUEUE_FILE))
-}
-
-fn empty_context() -> PageContext {
-    PageContext {
-        creator_name: String::new(),
-        service: String::new(),
-        creator_id: String::new(),
-        post_id: String::new(),
+    if let Err(error) = window.emit_to("main", "external-page-images-selected", value) {
+        log::warn!("external page selection could not be sent: {error}");
     }
 }
 

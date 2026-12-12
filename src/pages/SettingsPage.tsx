@@ -1,6 +1,5 @@
 import { getApplication } from "../application/composition"
-import { lazy, Suspense, useEffect, useState } from "react"
-import { getVersion } from "@tauri-apps/api/app"
+import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { getSettings, updateSettings, api, apiStatus, SETTINGS_CHANGED_EVENT } from "../api"
 import { getThumbnailCacheLimit, THUMBNAIL_CACHE_LIMITS, trimThumbnailCache } from "../post-thumbnail-cache"
 import { clearCreatorCache, creatorCacheInfo, CreatorCacheInfo } from "../db"
@@ -14,6 +13,7 @@ import { DEBUG_DIAG } from "../build-flags"
 import { navigate, goBack } from "../router"
 import { activateAccount } from "../account-action"
 import type { ResolvedLayout } from "../platform/environment"
+import { getSettingsGroups, SettingsNavigation } from "../components/SettingsNavigation"
 import { Toggle } from "../components/Toggle"
 import { BrowserLink } from "../components/BrowserLink"
 import { contactUrl, privacyUrl, rightsContactUrl, termsUrl } from "../legal"
@@ -91,10 +91,12 @@ export function SettingsPage({ layout, section }: { layout: ResolvedLayout; sect
   const [localeFolderResult, setLocaleFolderResult] = useState<string | null>(null)
 
   useEffect(() => {
-    getVersion().then(setAppVersion).catch(() => setAppVersion(t("settings.loadFailed")))
+    const versionRequest = services.nativeApp?.version()
+    if (versionRequest) versionRequest.then(setAppVersion).catch(() => setAppVersion(t("settings.loadFailed")))
+    else setAppVersion(t("settings.loadFailed"))
     creatorCacheInfo().then(setCache).catch(() => setCache(null))
     creatorIconInfo().then(setIconCache).catch(() => setIconCache(null))
-  }, [])
+  }, [services.nativeApp])
 
   // 保存済みセッションを検証し、セッション変更後も表示を更新する。
   useEffect(() => {
@@ -347,26 +349,24 @@ export function SettingsPage({ layout, section }: { layout: ResolvedLayout; sect
   const showDiagnostics = DEBUG_DIAG || developerToolsEnabled
   const logCount = showDiagnostics ? getLogEntries().length : 0
 
-  const categories = [
-    ["display", t("settings.displayTitle")],
-    ["post", t("settings.postTitle")],
-    ["language", t("settings.languageTitle")],
-    ["connection", t("settings.navConnection")],
-    ["data", t("settings.navBackup")],
-    ["cache", t("settings.navStorage")],
-    ["account", t("settings.accountTitle")],
-    ["info", t("settings.info")],
-    ...(showDiagnostics ? [["diagnostics", t("settings.diagnostics")]] : []),
-  ]
+  const groups = getSettingsGroups(showDiagnostics)
   const mobile = layout === "mobile"
-  const validSection = categories.some(([id]) => id === section) ? section : null
+  const validSection = groups.some(({ items }) => items.some(([id]) => id === section)) ? section : null
   const activeSection = validSection ?? (mobile ? null : "display")
+  const previousMobileSection = useRef<string | null>(null)
 
   useEffect(() => {
-    if (!validSection) return
+    if (!mobile) {
+      previousMobileSection.current = null
+      return
+    }
+    const previous = previousMobileSection.current
+    previousMobileSection.current = activeSection
+    if (!activeSection && !previous) return
     window.scrollTo(0, 0)
-    document.getElementById(`settings-${validSection}`)?.focus({ preventScroll: true })
-  }, [validSection, activeSection])
+    const focusId = activeSection ? `settings-${activeSection}` : `settings-link-${previous}`
+    document.getElementById(focusId)?.focus({ preventScroll: Boolean(activeSection) })
+  }, [mobile, activeSection])
 
   return (
     <div className="page settings">
@@ -381,30 +381,24 @@ export function SettingsPage({ layout, section }: { layout: ResolvedLayout; sect
       )}
       <div className="settings-layout">
         {(!mobile || !activeSection) && (
-          <nav className="settings-nav" aria-label={t("settings.sections")}>
-            {categories.map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                aria-current={activeSection === id ? "page" : undefined}
-                onClick={() => navigate(`/settings?section=${id}`, !mobile && validSection !== null)}
-              >
-                {label}
-                <span aria-hidden="true">›</span>
-              </button>
-            ))}
-          </nav>
+          <SettingsNavigation groups={groups} activeSection={activeSection} onSelect={(id) => {
+            navigate("/settings?section=" + id, !mobile && validSection !== null)
+            window.scrollTo(0, 0)
+          }} />
         )}
         <div className="settings-panels" hidden={!activeSection}>
       {/* ------------------------------------------------ アカウント */}
       <div id="settings-account" className="settings-section" tabIndex={-1} hidden={activeSection !== "account"}>
         <h2 className="section-label">{t("settings.accountTitle")}</h2>
 
-        <div className="settings-actions">
-          <button className="btn btn-primary" onClick={() => activateAccount("/settings?section=account")}>
-            {s.sessionKey ? s.accountId || t("nav.accountIdUnknown") : t("settings.loginButton")}
+        <div className="settings-account-summary">
+          <div className="setting-text">
+            <strong>{s.sessionKey ? s.accountId || t("nav.accountIdUnknown") : t("settings.loginStatus.loggedOut")}</strong>
+            {!s.sessionKey && <small>{t("settings.loginHint")}</small>}
+          </div>
+          <button className={s.sessionKey ? "btn" : "btn btn-primary"} onClick={() => activateAccount("/settings?section=account")}>
+            {t(s.sessionKey ? "settings.signOut" : "settings.loginButton")}
           </button>
-          <small className="small">{t(s.sessionKey ? "nav.logoutHint" : "settings.loginHint")}</small>
         </div>
 
         <div className="setting-item">
@@ -476,31 +470,6 @@ export function SettingsPage({ layout, section }: { layout: ResolvedLayout; sect
           </div>
         </div>
 
-        <div className="setting-item">
-          <div className="setting-text">
-            <span>{t("settings.postView")}</span>
-            <small>{t("settings.postViewDesc")}</small>
-          </div>
-          <div className="segmented">
-            <button
-              className={`seg ${postViewMode === "grid" ? "seg-active" : ""}`}
-              aria-pressed={postViewMode === "grid"}
-              onClick={() => applyPostViewMode("grid")}
-            >
-              {t("settings.gridBtn")}
-            </button>
-            <button
-              className={`seg ${postViewMode === "list" ? "seg-active" : ""}`}
-              aria-pressed={postViewMode === "list"}
-              onClick={() => applyPostViewMode("list")}
-            >
-              {t("settings.listBtn")}
-            </button>
-          </div>
-        </div>
-
-
-
       </div>
 
       <div id="settings-language" className="settings-section" tabIndex={-1} hidden={activeSection !== "language"}>
@@ -546,6 +515,29 @@ export function SettingsPage({ layout, section }: { layout: ResolvedLayout; sect
       {/* ------------------------------------------------ 投稿表示 (省データ) */}
       <div id="settings-post" className="settings-section" tabIndex={-1} hidden={activeSection !== "post"}>
         <h2 className="section-label">{t("settings.postTitle")}</h2>
+
+        <div className="setting-item">
+          <div className="setting-text">
+            <span>{t("settings.postView")}</span>
+            <small>{t("settings.postViewDesc")}</small>
+          </div>
+          <div className="segmented">
+            <button
+              className={`seg ${postViewMode === "grid" ? "seg-active" : ""}`}
+              aria-pressed={postViewMode === "grid"}
+              onClick={() => applyPostViewMode("grid")}
+            >
+              {t("settings.gridBtn")}
+            </button>
+            <button
+              className={`seg ${postViewMode === "list" ? "seg-active" : ""}`}
+              aria-pressed={postViewMode === "list"}
+              onClick={() => applyPostViewMode("list")}
+            >
+              {t("settings.listBtn")}
+            </button>
+          </div>
+        </div>
 
         <div className="setting-item">
           <div className="setting-text">

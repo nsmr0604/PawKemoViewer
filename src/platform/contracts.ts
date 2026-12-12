@@ -1,5 +1,6 @@
 /** Platform foundation contracts. OS implementations are injected by family adapters. */
 import type { PlatformType } from "./environment"
+import type { DownloadImage, DownloadProgress, DownloadSummary } from "../domain/download"
 
 export type PlatformFamily = "desktop" | "mobile" | "web"
 
@@ -83,6 +84,48 @@ export interface PawchiveApiTransport {
   request(request: PawchiveApiRequest): Promise<string>
 }
 
+export interface DownloadRequest {
+  creatorName: string
+  service: string
+  creatorId: string
+  referer: string
+  images: DownloadImage[]
+  pages: string[]
+  sessionKey: string | null
+  imageReferer: string | null
+}
+export interface DownloadService {
+  save(request: DownloadRequest): Promise<DownloadSummary>
+  cancel(): Promise<void>
+  onProgress(handler: (progress: DownloadProgress) => void): () => void
+}
+
+export interface ExternalPageContext {
+  creatorName: string
+  service: string
+  creatorId: string
+  postId: string
+}
+export interface ExternalPageDownload extends Partial<ExternalPageContext> {
+  referer?: string
+  pageUrl?: string
+  images: string[]
+}
+export interface ExternalPageService {
+  open(request: ExternalPageContext & { url: string; referer: string }): Promise<void>
+  takeImages(): Promise<ExternalPageDownload | null>
+  onImages(handler: (selection: ExternalPageDownload) => void): () => void
+}
+
+export interface NativeAppService {
+  version(): Promise<string>
+  login(request: { username: string; password: string; timeoutSecs: number | null }): Promise<{
+    ok: boolean
+    session?: string
+    error?: string
+  }>
+}
+
 /** Service integration points; optional until each migration is completed. */
 export interface SessionStorageService { get(key: string): string | null; set(key: string, value: string): void; remove(key: string): void }
 
@@ -92,6 +135,9 @@ export interface PlatformServices {
   storage?: KeyValueStorage
   storageLocations?: StorageLocationService
   network?: PawchiveApiTransport
+  downloads?: DownloadService
+  externalPages?: ExternalPageService
+  nativeApp?: NativeAppService
   logging?: LoggingService
   files?: FileExportService
   locale?: LocaleService

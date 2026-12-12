@@ -12,6 +12,8 @@ rust-version = "1.90"
 # 製品版では詳細ログ操作コマンドをコンパイル・登録しない。
 [features]
 debug-diag = ["tauri-plugin-external-view/debug-diag"]
+macos-installed-smoke = []
+ios-simulator-smoke = ["tauri-plugin-external-view/simulator-smoke"]
 
 [lib]
 name = "pawkemoviewer_lib"

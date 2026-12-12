@@ -203,8 +203,14 @@
       var out = [];
       for (var i = 0; i < urls.length; i++) if (selected[i]) out.push(urls[i]);
       if (out.length === 0) return;
-      window.__pawkemoSelected = out;
-      document.title = SAVE_PREFIX + JSON.stringify(out);
+      var title = document.title;
+      var signal = SAVE_PREFIX + JSON.stringify(out);
+      document.title = signal;
+      if (window.__pawkemoPickerClose) window.__pawkemoPickerClose();
+      toast(out.length + " 枚の保存を受け付けました");
+      setTimeout(function () {
+        if (document.title === signal) document.title = title;
+      }, 150);
     };
 
     close.onclick = function () {
