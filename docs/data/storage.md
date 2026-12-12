@@ -224,7 +224,7 @@ session だけを保存した場合でも、再起動後に「アカウント不
 | `pawkemo-settings` | なし(端末の localStorage 容量に依存) | `setItem` 失敗を握りつぶす |
 | `pawkemo-follows` | なし | 同上(ただし `follows.save` は例外を投げる) |
 | `pawkemo-search-history` | 20 件 | 末尾を切り捨て |
-| `pawkemo-scroll` | なし(画面ごとに 1 キー) | — |
+| `pawkemo-scroll` | なし(画面ごとに 1 キー) | ― |
 | バックアップ JSON | 5 MiB・follows / seen 各 100,000 件 | 読み書きを拒否 |
 
 ## バックアップ・消去の関係

@@ -5,7 +5,9 @@
 - 上流: https://github.com/SableClient/tauri-plugin-app-icon
 - 取得コミット: `e9b5b36aa163664f0a8c948ccc922febc6131827`
 - ライセンス: MIT OR Apache-2.0 (上流に準拠)
-- 変更点: `lib.mjs` の `tauriRunner()` を常に `npx` に固定 (pawchive は npm プロジェクト)
+- ライセンス本文: [LICENSE-MIT](LICENSE-MIT) / [LICENSE-APACHE](LICENSE-APACHE)
+- 変更点: `lib.mjs` の `tauriRunner()` を常に `npx` に固定 (pawchive は npm プロジェクト)。
+  この変更ファイルには上流の MIT / Apache-2.0 を適用する
 
 使い方:
 

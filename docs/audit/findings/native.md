@@ -12,7 +12,7 @@
 
 ## [重大] iOS の製品ビルドで外部ページの「画像を保存」が無反応になる
 - 分類: 正確性
-- 場所: `src-tauri/plugins/external-view/ios/Sources/ExternalView.swift` — `ExternalPageController.viewDidLoad` と `ExternalPageController: WKNavigationDelegate`
+- 場所: `src-tauri/plugins/external-view/ios/Sources/ExternalView.swift` ― `ExternalPageController.viewDidLoad` と `ExternalPageController: WKNavigationDelegate`
 - 根拠: `webView.navigationDelegate = self` が `#if PKV_EXTERNAL_DIAG` の中にだけある。一方 `pawkemo-save:` を拾う `decidePolicyFor navigationAction` は条件外に定義されている
 - 影響: `PKV_EXTERNAL_DIAG` 未定義の製品ビルドでは delegate が nil のままなので、選択画面の「保存」が実行する `location.href = 'pawkemo-save://start'` が捕捉されない。グリッドは表示されるが押しても何も起きず、`.external-download.json` も書かれない (クラッシュもエラーも出ない)。iOS の画像保存が「未確認」のままなのはこの経路が動いていないためと考えられる
 - 修正案: `navigationDelegate` の代入を `#if` の外へ出し、トレース呼び出しだけを条件化する
