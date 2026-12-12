@@ -34,11 +34,11 @@ interface AppShellProps {
 ```
 
 - ルート要素は `div.app` + `app-desktop` / `app-mobile`。
-- `pageLabel` は `currentPath` から決まります。`home` / `search` → ホーム、`creators` / `creator` → クリエイター、`favorites`、`settings`、`post` / `invalid-post` → 投稿詳細、それ以外 → ログイン。
+- `pageLabel` は `currentPath` から決まります。`home` / `search` は投稿、`creators` / `creator` はクリエイター、`favorites` はライブラリ、`settings` は設定、`post` / `invalid-post` は投稿詳細です。
 - デスクトップかつ `!isLogin` のときだけ `NavigationRail` を描画。
 - モバイルの一覧画面は `top-bar`（`logo` + `topbar-context` + `btn-account`）と `BottomNavigation`。
 - モバイルの詳細 / ログインは `top-bar.detail-bar`（戻る + ホーム + `detail-context`）。戻るは `goBack(currentPath === "creator" ? "/creators" : "/")`。
-- デスクトップの詳細 / ログインは `div.desktop-back` に同じ 2 ボタンを置く。戻るのツールチップには `Esc` を併記。
+- デスクトップでも詳細・ログインに共通の `.detail-bar` を使います。戻るボタンには `Esc` のショートカットを表示します。
 - 本文は `main.content`。詳細 / ログインでは `app-reading`、投稿は `content-post`（`max-width: 920px`）、ログインは `content-naked`。
 
 ## NavigationRail / NavIcon
@@ -79,7 +79,7 @@ navigationItems(currentPath: string, followCount: number)
 |---|---|---|---|
 | `/` | `nav.home` | `home` / `search` | — |
 | `/creators` | `nav.creators` | `creators` / `creator` | — |
-| `/favorites` | `nav.favorites` | `favorites` | `followCount` |
+| `/favorites` | `nav.library` | `favorites` | `followCount` |
 | `/settings` | `nav.settings` | `settings` | — |
 
 ## PostGrid
@@ -132,12 +132,12 @@ interface PostGridProps {
 
 ## DownloadFab
 
-- `useSyncExternalStore(subscribeDownloadStatus, getDownloadStatus)` で `src/download-status.ts` を購読。
+- `useSyncExternalStore(subscribeDownloadStatus, getDownloadStatus)` で `src/downloads/status.ts` を購読します。パネル内の `DownloadHistory` は完了履歴を表示します。
 - `createPortal(..., document.body)`。位置は `right: 16px`、`bottom: 84px + safe-area`（768px 以上は `24px`）、`z-index: 60`。
 - `hashchange` で開いているパネルを閉じる。
 - `done` / `error` は 20 秒後に `resetDownloadStatus()`（`updatedAt` が変わっていなければ）。
 - ボタン表示: 実行中は `done/total`、完了は ✓、失敗は失敗件数。待機時はダウンロードアイコン。
-- パネルには状態見出し、`status.message`、実行中のみ中止ボタン、閉じるボタン。
+- パネルには状態見出し、型付きの保存結果から生成した文言、実行中の中止ボタン、閉じるボタンを表示します。
 
 ## Feedback（Spinner / ErrorBox / Empty）
 

@@ -11,16 +11,14 @@
 |---|---:|---|---|---|
 | `pawkemoviewer` | 1 | クリエイター索引・既読・メタデータ | `creators` / `seen` / `meta` | `src/db.ts` |
 | `pawkemo-icons` | 1 | クリエイターアイコンの data URL | `icons` | `src/icons.ts` |
-| `pawkemo-post-thumbnails` | 1 | 投稿サムネイルの Blob | `thumbnails` | `src/post-thumbnail-cache.ts` |
+| `pawkemo-post-thumbnails` | 2 | 投稿サムネイルの Blob | `thumbnails` | `src/post-thumbnail-cache.ts` |
 
 すべて `getPlatformRuntime().services.indexedDatabase.open()` 経由で開きます
 (`src/platform/families/browser.ts` の `indexedDatabase`)。ブラウザー実行でも
 IndexedDB 自体は利用できますが、Tauri 以外では API が動かないため実用しません。
 
-- バージョンは 3 DB とも `1`。`pawkemoviewer` と `pawkemo-icons` は `onupgradeneeded` で
-  ストアの存在を確認してから作成します。`pawkemo-post-thumbnails` は存在確認なしで
-  `createObjectStore` を呼ぶため、DB バージョンを上げる際は存在確認を追加する必要があります。
-- `indexedDB.deleteDatabase` は呼びません。DB の作り直しはストアの `clear` で行います。
+- `pawkemoviewer` と `pawkemo-icons` は `onupgradeneeded` でストアの存在を確認してから作成します。
+- `pawkemo-post-thumbnails` の v1 → v2 更新では、既存の `thumbnails` ストアを削除し、索引付きで再作成します。画像は取得時に再生成されます。
 - `navigator.storage.persist()` / `estimate()` は呼びません。容量逼迫時の追い出しは
   ブラウザー / WebView の既定動作に任せています。
 - IndexedDB の実体ファイルの場所は WebView のデータ領域で、`app_data_dir` ではありません
@@ -236,24 +234,25 @@ API 待機中に「既読」が押されても上書きしません。行が無�
   メモリ側に件数上限はなく、`clearIconCache` だけがメモリと IndexedDB を空にします。
 - ディスクキャッシュ(Rust)より先に参照され、ヒット時は Rust を呼びません。
 
-## `pawkemo-post-thumbnails` v1
+## `pawkemo-post-thumbnails` v2
 
 | 項目 | 内容 |
 |---|---|
 | ストア | `thumbnails`(out-of-line キー) |
-| index | `savedAt` → `savedAt` |
+| index | `savedAt` → `savedAt`、`path` → `path` |
 | キー | `"<size>:<path>"`(例 `512:/data/ab/cd.jpg`) |
-| レコード | `{ image: Blob, savedAt: number }` |
+| レコード | `{ image: Blob, savedAt: number, path: string, size: number }` |
 
 | フィールド | 型 | 意味 |
 |---|---|---|
 | `image` | Blob | 中央正方形 crop、最大 512 px、WebP quality 0.8 |
 | `savedAt` | number | 保存時刻(epoch ms)。削除順 |
+| `path` | string | 添付画像のパス。別サイズのキャッシュを探すための索引キー |
+| `size` | number | 正方形サムネイルの一辺のピクセル数 |
 
 - 上限は設定 `thumbnailCacheLimit`(100 / 250 / 500 / 1,000 / 2,000、既定 500)。
 - 1 件 200 KiB(`MAX_ENTRY_BYTES`)を超える Blob は保存しません(表示のみ)。
-- 読み取りは完全一致キー → 同じ `path` でサイズが最も近いキー、の順。
-  後者は `getAllKeys()` の全件走査です。
+- 通常表示は完全一致キーを読み、必要に応じて取得します。キャッシュのみの表示では、完全一致がなければ `path` 索引からサイズが最も近い画像を選びます。
 - 書き込みは 1 トランザクションで `put` → `count` → `savedAt` 昇順カーソルで
   超過分を削除。失敗・中断は握りつぶします。
 - 同時取得は `pending` Map で 1 本に統合し、完了時に削除します。
@@ -274,7 +273,7 @@ API 待機中に「既読」が押されても上書きしません。行が無�
 |---|---|---|---|
 | GET レスポンスキャッシュ | `src/api.ts` の `getCache` | 60 秒・最大 150 件 | TTL 超過、`clearApiCache`、session 変更 |
 | お気に入り投稿集合 | `src/post-favorites.ts` | 60 秒 | `loadFavoritePosts(true)` など |
-| ダウンロード進捗 | `src/download-status.ts` | アプリ起動中 | `resetDownloadStatus` |
+| ダウンロード進捗 | `src/downloads/status.ts` | アプリ起動中 | `resetDownloadStatus` |
 | API スケジューラ | `src/api.ts` | 起動中 | — |
 
 `getCache` のキーは `"<generation>:<path>"` で、session 変更や手動更新で

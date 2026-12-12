@@ -88,7 +88,7 @@ URL は http(s) と Referer を検証しますが、pkv のような内部 IP・
   ページ内のフォーム POST まで上書きすると、同一オリジン検証を行うサイトが `Invalid request` を返すため
 - ページには `assets/external-page-overlay.js` を差し込み、URL 表示・戻る・画像を保存・閉じるを提供する
 - 画像選択の結果は `document.title` の `pawkemo-save#<JSON>` で受け取り、
-  `Documents/.external-download.json` に書いてウィンドウを閉じる（モバイルと同じ取り込み経路）
+  モバイルと共通の `external-page-images-selected` イベントで選択結果をメイン画面に通知します。保存のためにウィンドウを閉じる必要はありません。
 - Linux は初回応答の Set-Cookie が WebView の Cookie ジャーに入らない
 
 ### downloads-store（Android）

@@ -11,12 +11,18 @@
 | 配布元 | **`PawKemo-Viewer/PawKemo-Viewer`**（GitHub Releases / Pages） |
 | 最新の公開版 | **`pawkemoviewer-v0.6.2`**（Latest、2026-11-27、9 アセット） |
 | 0.6.2 | `029cc86b`（0.6.2）のビルド。APK はリリース鍵で署名済み |
-| 開発版 | なし。`main` が最新の正式版 |
+| 開発版 | `0.6.3`。UI・内部構造の改修と回帰検証を進行中 |
 | 開発ビルド | `debug-latest` プレリリース。プラットフォームごとに最新の更新時刻が異なる |
 | 開発ブランチ | 次版の番号ブランチ（例: `0.6.3`）。番号ブランチへの push で Windows / Linux / Android の開発ビルドを実行 |
 | 正式リリース | `main` へ統合後、4 つのビルドワークフローを `release=true` で実行 |
 
 `debug-latest` の macOS DMG と iOS IPA は自動更新対象外です。ファイル名だけを見て全プラットフォームが同じ版と判断しないでください。
+
+### 0.6.3 の検証（2026-12-05）
+
+- **保存データと移植性（M3）**。Edge の実ストレージで旧バックアップの復元とサムネイル DB の更新を確認。Node テスト 53 件、共有フィクスチャを使った Python テスト 4 件、製品・診断フロントエンドビルドが成功。
+- **ネイティブ回帰（M4）**。Android 11 と Windows 11 の実機、および Ubuntu 24.04 と macOS 15 の CI で、外部ビューを維持したまま画像を連続保存し、「閉じる」で元の投稿へ復帰することを確認。Android と Windows ではログインと投稿お気に入り一覧を確認。Windows・Linux・macOS では初回 Referer の投稿 URL 全体が届き、Android の別オリジン遷移ではオリジンまでが届いた。残る実機検証は[ロードマップ](architecture/modernization-roadmap.md#2026-12-05-時点)に記録。
+- **iOS Simulator（M4）**。iPhone Simulator で PNG・JPEG を連続保存し、保存ファイル、履歴、投稿への復帰、初回 Referer の投稿 URL 全体を確認。署名済み iPhone / iPad での外部ビュー検証は残件。[Simulator CI](https://github.com/nsmr0604/PawKemoViewer/actions/runs/47467750129/job/145508662217)
 
 ## 2. 0.6.0 の主な変更
 
@@ -72,7 +78,6 @@
 - **Android の設定レイアウト**: Redmi K20 Pro で項目名が 1 文字幅へ潰れる事象を確認。縦積みへ変更済みだが、最新ビルドでの再確認が必要。
 - **ログイン後の同期失敗**: ログインと session 保存は成功していても、フォロー同期の失敗がログイン全体の「通信エラー」として表示される。
 - **アカウント切替のお気に入り表示**: 投稿お気に入りのメモリキャッシュが session 変更時に消去されず、前のアカウントの状態が残り得る。
-- **バックアップの設定復元**: `accountId` と `userAgentMode` が復元対象外。ほかの設定・フォロー・既読は復元される。
 
 ### 優先度: 中
 

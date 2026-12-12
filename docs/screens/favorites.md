@@ -1,4 +1,4 @@
-# お気に入り / フォロー
+# ライブラリ
 
 ## 目的
 
@@ -8,18 +8,19 @@
 
 | ルート | `route.path` | 備考 |
 |---|---|---|
-| `#/favorites` | `favorites` | レール / ボトムナビの「お気に入り」（バッジ = フォロー数） |
+| `#/favorites` | `favorites` | レール / ボトムナビの「ライブラリ」（バッジ = フォロー数） |
+| `#/favorites?tab=follows` / `#/favorites?tab=account` | `favorites` | フォロー中 / 投稿お気に入り |
 
-`App` は `key={settings.sessionKey ? "signed-in" : "signed-out"}` を付けるため、ログイン / ログアウトで画面が再マウントされます。
+`App` はセッションの切替時にライブラリを再マウントします。
 
 ## 画面構成
 
 ```
 ┌───────────────────────────────────────────────────────────┐
-│ h1.page-title  nav.favorites                              │
+│ h1.page-title  nav.library                                │
 ├───────────────────────────────────────────────────────────┤
 │ div.tabs                                                  │
-│   [ お気に入り (NEW 件数) ] [ アカウント ]                  │
+│   [ フォロー中 (NEW 件数) ] [ 投稿お気に入り ]              │
 ├───────────────────────────────────────────────────────────┤
 │ ▼ フォロータブ                                            │
 │ div.hint-row  favorites.desc  [新着チェック / 確認中]      │
@@ -47,18 +48,18 @@
 
 | 操作 | 挙動 |
 |---|---|
-| タブ切替 | `setTab` が `storage.set("pawkemo-fav-tab", t)` で記憶。次回起動時に復元 |
+| タブ切替 | 選択を URL に反映し、ブラウザーの履歴で復元。URL に指定がなければ `pawkemo-fav-tab` の保存値を使う |
 | 新着チェック | `clearApiCache()` → `checkNew(true)`（クールダウン無視） |
 | 自動チェック | マウント時に `checkNew(false)`。アカウント同期後にもう一度 `checkNew(false)` |
 | 既読 | `setSeen(key, newest.id, info)` して行の `isNew` を落とす |
 | 全既読 | `newest` がある全行を `setSeen` し、`isNew = false` |
 | フォロー解除 | `removeFollow(service, id)` → `refresh()`。失敗時は `favorites.unfollowFailed` |
 | 行クリック | `navigate("/creator/${f.service}/${f.id}")` |
-| 最新投稿タイトル | `navigate("/post/${service}/${user}/${id}")`（行クリックは `stopPropagation`） |
+| 最新投稿タイトル | 専用ボタンで `navigate("/post/${service}/${user}/${id}")` |
 | 並べ替え（フォロー） | `followSort` = `published` / `checked` / `name` / `followed`、`followOrder` = `desc` / `asc` |
 | 並べ替え（アカウント） | `favSort` = `faved` / `published` / `added`、`favOrder` = `desc` / `asc` |
 | 取得 | `loadAccount()` = `api.accountFavorites("post")` |
-| ログイン | `navigate("/login?next=/favorites")` |
+| ログイン | ログイン後に `/favorites?tab=account` へ戻る |
 
 ### NEW の条件
 

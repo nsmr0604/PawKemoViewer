@@ -23,6 +23,21 @@ localStorage と sessionStorage に保存する全キーの一覧です。Indexe
 | `pawkemo-follows-migrated-to-account` | `"1"` | なし | `syncFollowsWithAccount` | 同左(初回移行判定) | なし | なし |
 | `pawkemo-fav-tab` | `"follows"` \| `"account"` | `"follows"` | `FavoritesPage` の `setTab` | `FavoritesPage` の初期化 | なし | なし |
 | `pawkemo-search-history` | `string[]`(最大 20) | `[]` | `addSearchHistory` | `getSearchHistory`(Home / Creators) | なし | `clearSearchHistory()` が `removeItem` |
+| `pawkemo-download-history` | `DownloadRecord[]`（最大 100） | `[]` | `recordDownload` | `getDownloadHistory` | 保存パネルの購読 | `clearDownloadHistory()` が `removeItem` |
+
+### ダウンロード履歴
+
+新しい結果を配列の先頭に追加します。画面は保存された順序で表示します。
+
+| フィールド | JSON の値 |
+|---|---|
+| `finishedAt` | UNIX 時刻のミリ秒。読み込み時は有限数 |
+| `creator` | 画面表示用の文字列 |
+| `source` | `"post"` または `"external"` |
+| `result` | `"done"`、`"error"`、`"cancelled"` |
+| `saved` / `failed` | 安全な整数（絶対値が 2⁵³−1 以下） |
+
+中止を優先し、それ以外は失敗が 1 件以上なら `error`、0 件なら `done` です。形式不正の行を除いた先頭 100 件を読み込みます。有効な行に付いた追加フィールドは読み込み時に保持します。JSON が壊れているか最上位が配列以外の場合は空の履歴を表示します。履歴には投稿 ID や保存先パスを含めず、クリアでは履歴のキーを削除します。
 
 ### `pawkemo-follows` の要素
 
@@ -85,12 +100,12 @@ localStorage と sessionStorage に保存する全キーの一覧です。Indexe
 
 ## 設定オブジェクト
 
-`src/api.ts` の `Settings` は 15 フィールドです。
+`src/api.ts` の `Settings` は 16 フィールドです。
 
 | フィールド | 型 | 既定値 | 意味 | バックアップ復元 |
 |---|---|---|---|---|
 | `sessionKey` | string | `""` | pawchive の session Cookie 値。**機密** | 空文字以外を復元(最大 8,192 文字) |
-| `accountId` | string | `""` | ログイン中のアカウント。ログイン時は username、session から復元した場合は数値の `account_id`(表示用) | **復元しない** |
+| `accountId` | string | `""` | ログイン中のアカウント。ログイン時は username、session から復元した場合は数値の `account_id`(表示用) | 256 文字以下 |
 | `theme` | `"dark"` \| `"light"` | `"dark"` | 配色 | 列挙値のみ |
 | `layoutMode` | `"auto"` \| `"desktop"` \| `"mobile"` | `"auto"` | レイアウト | 列挙値のみ |
 | `noImageMode` | boolean | `false` | 低通信モード(画像を読まない) | boolean のみ |
@@ -99,11 +114,12 @@ localStorage と sessionStorage に保存する全キーの一覧です。Indexe
 | `timeoutSecs` | number | `30` | API タイムアウト秒 | 1〜300 の有限数のみ |
 | `proxyImages` | boolean | `false` | FANBOX / Patreon 画像を pkv 経由にする | boolean のみ |
 | `postFileListMode` | boolean | `false` | 投稿内ファイルを一覧表示(自動読込しない) | boolean のみ |
-| `userAgentMode` | `"device"` \| `"app"` \| `"desktop"` | `"device"` | 外部アクセスの UA | **復元しない** |
+| `userAgentMode` | `"device"` \| `"app"` \| `"desktop"` | `"device"` | 外部アクセスの UA | 上記 3 値のみ |
 | `excludeFanboxCover` | boolean | `false` | FANBOX の `cover.jpeg` を除外 | boolean のみ |
 | `excludeAiPosts` | boolean | `false` | 一覧・検索で AI 分類を除外 | boolean のみ |
 | `developerToolsEnabled` | boolean | `false` | 製品版で開発項目を表示 | boolean のみ |
 | `locale` | string | `"ja"` | 表示言語コード | `^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$` |
+| `ageVerified` | boolean | `false` | 端末での年齢確認 | 復元対象外 |
 
 保存値の例:
 
@@ -112,7 +128,8 @@ localStorage と sessionStorage に保存する全キーの一覧です。Indexe
   "noImageMode": false, "thumbnailCacheLimit": 500, "postViewMode": "grid",
   "timeoutSecs": 30, "proxyImages": false, "postFileListMode": false,
   "userAgentMode": "device", "excludeFanboxCover": false,
-  "excludeAiPosts": false, "developerToolsEnabled": false, "locale": "ja" }
+  "excludeAiPosts": false, "developerToolsEnabled": false, "locale": "ja",
+  "ageVerified": false }
 ```
 
 ## 書き込みと通知
@@ -192,11 +209,13 @@ session だけを保存した場合でも、再起動後に「アカウント不
 | 設定の DB 移行 | v0.3.0 の改名で IndexedDB 名が `pawkemoviewer` に変わった。旧設定・旧 DB は自動移行せず、バックアップ書き出し → 読み込みで移行する |
 | フォロー | 初回だけローカル → アカウントへ移行し、マーカーを立てる。以後はアカウントを正とする |
 | 既読 | IndexedDB `seen` に保存。バックアップでは配列として入出力する |
-| 検索履歴・タブ・スクロール | 移行なし(再起動後に再生成) |
+| ダウンロード履歴 | 配列形式にバージョンフィールドなし。各行を読み込み時に検証する |
+| 検索履歴とライブラリのタブ | LocalStorage の現在のキーから読み込む |
+| スクロール | ページのセッション内で復元する |
 
 バックアップ復元時は `src/backup.ts` の validator を通したフィールドだけを
-`updateSettings(patch)` に渡します。`accountId` と `userAgentMode` は validator に
-存在しないため復元されません。`sessionKey` は空文字を無視し、既存値を維持します。
+`updateSettings(patch)` に渡します。`accountId` と `userAgentMode` は条件を満たせば復元します。
+未指定項目、空の `sessionKey`、復元対象外の `ageVerified` は端末の現在値を維持します。
 
 ### バックアップ復元時の検証
 
@@ -204,7 +223,7 @@ session だけを保存した場合でも、再起動後に「アカウント不
 
 | 対象 | 条件 |
 |---|---|
-| 全体 | `type === "pawkemoviewer-backup"`、`version` は 1 のみ、5 MiB 以内 |
+| 全体 | `type === "pawkemoviewer-backup"`、`version` は 1（省略時も 1）、5 MiB 以内 |
 | `follows` | 配列で 100,000 件以内。`service` は `fanbox` / `patreon`、`id` は空でなく 256 文字以内 |
 | `follows[].name` | 文字列なら前後空白を除去して 512 文字まで。空なら `id` |
 | `seen` | 配列で 100,000 件以内。`key` は `^(fanbox\|patreon):[^:]+$`、ID は 256 文字以内 |
@@ -224,6 +243,7 @@ session だけを保存した場合でも、再起動後に「アカウント不
 | `pawkemo-settings` | なし(端末の localStorage 容量に依存) | `setItem` 失敗を握りつぶす |
 | `pawkemo-follows` | なし | 同上(ただし `follows.save` は例外を投げる) |
 | `pawkemo-search-history` | 20 件 | 末尾を切り捨て |
+| `pawkemo-download-history` | 100 件 | 末尾を切り捨て |
 | `pawkemo-scroll` | なし(画面ごとに 1 キー) | — |
 | バックアップ JSON | 5 MiB・follows / seen 各 100,000 件 | 読み書きを拒否 |
 
@@ -235,6 +255,8 @@ session だけを保存した場合でも、再起動後に「アカウント不
 | フォロー | ○ | 各項目の解除 |
 | 既読 | ○ | なし(全置換は復元時) |
 | 検索履歴 | × | 履歴チップの「消す」 |
+| ダウンロード履歴 | × | 保存パネルの履歴クリア |
+| 生成キャッシュ | × | 設定のキャッシュ管理、サイズ上限による整理 |
 | Favorites タブ | × | なし |
 | スクロール | × | フィルタ変更・タブ終了 |
 | 投稿コンテキスト | × | タブ終了 |
