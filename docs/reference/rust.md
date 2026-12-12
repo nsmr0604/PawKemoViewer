@@ -182,7 +182,7 @@ PawKemoViewer のネイティブ側 (`src-tauri/`) の全モジュール、Tauri
 | `set_android_launcher_icon` | `async fn set_android_launcher_icon(app, light) -> Result<(), String>` (Android) | `()` | `locale-picker` の `setLauncherIcon` を呼ぶ |
 | `is_service_page` | `fn is_service_page(u: &reqwest::Url) -> bool` | `bool` | 外部ページの Referer 用。fanbox / patreon とそのサブドメインのみ |
 | `open_external_page` | `async fn open_external_page(app, url, referer, creator_name, service, creator_id, post_id) -> Result<(), String>` | `()` | モバイルはプラグイン、デスクトップは専用ウィンドウ |
-| `take_external_page_images` | `async fn take_external_page_images(app) -> Result<Option<serde_json::Value>, String>` | JSON または `None` | `Documents/.external-download.json` を上限 1 MiB で読み、JSON を検証できた後に削除して返す |
+| `take_external_page_images` | `async fn take_external_page_images(app) -> Result<Option<serde_json::Value>, String>` | JSON または `None` | 0.6.2 以前の `Documents/.external-download.json` を上限 1 MiB で読む互換経路。現在は書き出さない |
 | `external_page_diagnostic_events` | `async fn external_page_diagnostic_events(app) -> Result<serde_json::Value, String>` (iOS + `debug-diag`) | 診断 JSON | プラグインの `diagnosticEvents` を中継 |
 | `open_in_browser` | `async fn open_in_browser(_app, url) -> Result<(), String>` | `()` | モバイルはプラグイン、デスクトップは `explorer.exe` / `open` / `xdg-open` |
 | `run` | `pub fn run()` | — | プラグイン登録、pkv プロトコル登録、25 コマンド登録、`run(generate_context!())` |
@@ -358,9 +358,7 @@ PawKemoViewer のネイティブ側 (`src-tauri/`) の全モジュール、Tauri
 |---|---|---|---|
 | `open` | `pub fn open(app, url, referer, context: PageContext) -> Result<(), String>` | `()` | URL 検査、`external-page-<n>` ラベルのウィンドウ生成、状態登録、ビルダー設定 |
 | `forget` | `fn forget(label: &str)` | `()` | `PAGES` から状態を削除 |
-| `save_selection` | `fn save_selection(window, label, payload)` | `()` | `document.title` の JSON を検証し、`.external-download.json` を書いて閉じる。接頭辞にはウィンドウ固有のトークンを含む |
-| `queue_file` | `fn queue_file(window) -> Option<PathBuf>` | パス | `Documents/.external-download.json` |
-| `empty_context` | `fn empty_context() -> PageContext` | 空の文脈 | 状態が失われた場合のフォールバック |
+| `save_selection` | `fn save_selection(window, label, payload)` | `()` | `document.title` の JSON を検証し、`external-page-images-selected` をメイン画面へ emit する。ウィンドウは閉じない。接頭辞にはウィンドウ固有のトークンを含む |
 | `start_navigation` | `fn start_navigation(window, url, referer)` | `()` | Windows / macOS は `with_webview` + `navigate`、それ以外は別スレッドで取得して `load_html` |
 | `fetch_page` | `fn fetch_page(url, referer) -> Result<(String, String), String>` (非 Windows / macOS) | (HTML, 最終 URL) | 初回 URL と各リダイレクト先を `host_is_public` で検査し、30 秒・リダイレクト 5 回・本文 16 MiB 上限 |
 | `navigate` (Windows) | `fn navigate(webview, url, referer) -> Result<(), String>` | `()` | `AddWebResourceRequestedFilter` + `WebResourceRequested` で `Referer` を `SetHeader` してから `Navigate` |
@@ -372,7 +370,6 @@ PawKemoViewer のネイティブ側 (`src-tauri/`) の全モジュール、Tauri
 | `PageState` | `url` / `referer` / `context` / `navigated`。初回遷移を 1 度だけ実行するためのフラグ |
 | `PAGES` | `LazyLock<Mutex<HashMap<String, Arc<Mutex<PageState>>>>>`。ウィンドウラベルごとの状態 |
 | `NEXT_LABEL` | `AtomicU64`。ウィンドウラベルの連番 |
-| `QUEUE_FILE` | `.external-download.json` |
 | `new_token` | `fn new_token() -> String`。`document.title` 経由の操作を受け付ける 128 bit トークン (getrandom) |
 | `MAX_PAGE_BYTES` | 16 MiB。Linux の初回取得の上限 |
 
@@ -464,11 +461,11 @@ Referer は **FANBOX / Patreon のページのみ**許可します (`is_service_
    - Android: `location.href = "pawkemo-save://start"` を `shouldOverrideUrlLoading` で捕捉
    - iOS: `pawkemo-save:` を `WKNavigationDelegate` で捕捉して `.cancel`
    - デスクトップ: `document.title = "pawkemo-save#" + JSON` を `on_document_title_changed` で捕捉
-5. `Documents/.external-download.json` に書き出してビューを閉じる
-6. アプリ復帰時にフロントが `take_external_page_images` で読み、Rust が読み取り後に削除
-7. 通常の一括保存 (`download_post_images`) へ渡す
+5. 選択結果を `external-page-images-selected` イベントでメイン画面へ渡す。ビューは閉じない
+6. `src/downloads/controller.ts` の `observeDownloads` がイベントを受け取り、`download_post_images` へ渡す
+7. 保存後も外部ビューは維持され、利用者が「閉じる」を押すまで開いたまま
 
-`.external-download.json` の内容は次のとおりです。
+イベントの内容は次のとおりです。
 
 | フィールド | 意味 |
 |---|---|
@@ -477,7 +474,7 @@ Referer は **FANBOX / Patreon のページのみ**許可します (`is_service_
 | `pageUrl` | 表示していた外部ページの URL。画像の Referer に使う |
 | `images` | 選択された画像 URL の配列 |
 
-デスクトップは `save_selection` が `http`/`https` 以外を除去し、空なら何も書かずに閉じます。壊れた JSON は `log::warn!` で捨てます。モバイルの `saveSelected` / `captureSelection` は、ピッカーに出した候補に含まれない URL を無視します。
+デスクトップは `save_selection` が `http`/`https` 以外を除去し、空なら何も送りません。壊れた JSON は `log::warn!` で捨てます。モバイルの `saveSelected` / `captureSelection` は、ピッカーに出した候補に含まれない URL を無視します。
 
 診断 (`debug-diag` + iOS) ではネイティブが最大 100 件のイベントをメモリに保持し、`external_page_diagnostic_events` が `{ device, osVersion, events }` を返します。エクスポートはフロントの `save_user_file` 経由です。
 

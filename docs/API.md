@@ -195,12 +195,13 @@ pkv の変換対象は FANBOX / Patreon / patreonusercontent / pximg と、投�
 |---|---|---|
 | `set_android_launcher_icon` | `light` | `()` / Android |
 | `open_external_page` | `url, referer, creatorName, service, creatorId, postId` | `()` / 全 OS。Android・iOS はプラグイン、デスクトップは専用ウィンドウ |
-| `take_external_page_images` | なし | JSON 値または `null`。終了した外部ページの選択結果を読み取る（全 OS） |
+| `take_external_page_images` | なし | JSON 値または `null`。0.6.2 以前の受け渡しファイルを読む互換経路（全 OS） |
 | `external_page_diagnostic_events` | なし | `{device, osVersion, events}` / iOS + `debug-diag` |
 
-`creatorName` 以降は、外部ページから保存する画像の宛先文脈です。デスクトップは
-`Documents/.external-download.json` を書き出してウィンドウを閉じ、モバイルと同じ
-`take_external_page_images` の経路で取り込みます。
+`creatorName` 以降は、外部ページから保存する画像の宛先文脈です。現在の外部ページ選択は、
+ネイティブ側から `external-page-images-selected` イベントでメイン画面へ渡します。
+デスクトップは専用ウィンドウを閉じず、モバイルはネイティブビューを維持します。
+`take_external_page_images` は 0.6.2 以前の受け渡しファイルを読む互換経路で、現在は書き出しません。
 
 ### 一括画像保存
 

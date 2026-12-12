@@ -60,7 +60,6 @@ OneDrive 等でリダイレクトされ得ます(解決は OS 依存)。
 │   └─ <code>.json
 ├─ Downloads/
 │   └─ <creator>/001_<name>.jpg          # モバイルの一括保存
-├─ .external-download.json               # 外部ページの受け渡し(読み取り後削除)
 └─ PawKemoViewer-Files.txt               # iOS のみ。Files に項目を作る案内
 ```
 
@@ -113,7 +112,7 @@ OneDrive 等でリダイレクトされ得ます(解決は OS 依存)。
 | 詳細ログ | `app_data/logs` | `debug-app.log` | テキスト(追記) | なし | なし |
 | iOS 外部ページ診断 | `Documents/Logs` | `external-page-diagnostic.txt` | テキスト | 5 MiB(保存 API 共通) | なし |
 | 一括画像 | 上記の保存先 | `001_<name>.<ext>` | JPEG / PNG / WebP / GIF / AVIF など | 1 件 64 MiB・合計 512 MiB | なし |
-| 外部ページ受け渡し | `Documents` | `.external-download.json` | JSON | なし(読み取り上限なし) | なし(読み取り時に削除) |
+| 外部ページ受け渡し | `Documents` | `.external-download.json` | JSON | なし(読み取り上限なし) | なし(旧版のみ。現在は書き出さない) |
 | iOS 案内 | `Documents` | `PawKemoViewer-Files.txt` | テキスト(固定文) | — | なし |
 
 ### アイコン
@@ -183,12 +182,12 @@ OneDrive 等でリダイレクトされ得ます(解決は OS 依存)。
 ### 外部ページの受け渡し
 
 - デスクトップの外部ページは `document.title` の `pawkemo-save#<JSON>` を受け取り、
-  `Documents/.external-download.json` に書いてウィンドウを閉じます。
-- モバイルはネイティブビューが同じファイルを書きます。
-- アプリ復帰時に `take_external_page_images` が読み取り、**読み取り後に削除**します。
-  読み取り失敗時も削除し、JSON 不正は `null` を返します。
-- 内容: `creatorName` / `service` / `creatorId` / `postId` / `referer` / `pageUrl` / `images[]`。
-- サイズ上限・TTL・スキーマ検証はありません(検証前に削除されるため再取得できません)。
+  `external-page-images-selected` イベントでメイン画面へ渡します。ウィンドウは閉じません。
+- モバイルはネイティブビューが Tauri Channel で同じイベントを送ります。ネイティブビューは維持します。
+- `src/downloads/controller.ts` の `observeDownloads` がイベントを購読し、保存を開始します。
+- `take_external_page_images` は 0.6.2 以前の `Documents/.external-download.json` を読む互換経路です。
+  現在は書き出さないため、通常は `null` を返します。
+- イベント内容: `creatorName` / `service` / `creatorId` / `postId` / `referer` / `pageUrl` / `images[]`。
 
 ## ファイル名の検証
 

@@ -1,4 +1,4 @@
-# PawKemoViewer 0.6.0 開発ガイド
+# PawKemoViewer 0.6.3 開発ガイド
 
 開発参加者、ビルド担当、コントリビューター向けの資料です。利用者向けの使い方は [Wiki](wiki/Home.md) を参照してください。
 

@@ -142,14 +142,15 @@ Tauri イベント:
 
 - pawchive にサムネイルだけしかない投稿は、原画 URL が 404 になり保存に失敗します。サムネイルを本体として保存しません。
 - Android 9 以下は共有 `Download/` へ書き込めないため、アプリ専用の `Documents/Downloads` へ保存します。
-- 投稿画面を離れると途中進捗イベントの購読が外れ、右下ボタンの数値が完了まで止まる場合があります。最終結果は共有ストアへ反映されます。
-- 外部ページの受け渡し JSON は検証前に削除されるため、壊れたデータを再取得できません。
+- 投稿画面を離れても進捗と中止操作は App の共有ストアで維持されます。最終結果は履歴と右下ボタンへ反映されます。
+- 外部ページの選択はイベントで渡すため、旧版の受け渡し JSON は使いません。壊れたイベントは保存を開始しません。
 - サイズ違いの画像の統合、実行をまたいだ重複スキップ、動画 / PDF の一括保存は未対応です。
 
 ## 実装場所
 
-- `src/pages/PostPage.tsx`: 候補収集、選択、進捗、結果
-- `src/post-download.ts` / `src/post-image-urls.ts`: URL 抽出とコマンド呼び出し
+- `src/pages/PostPage.tsx`: 候補収集、選択、結果表示
+- `src/post-download.ts` / `src/post-image-urls.ts`: URL 抽出
+- `src/downloads/controller.ts`: 保存の開始、外部ページ選択の受付、中止、後続タスク
 - `src/downloads/status.ts` / `src/downloads/history.ts` / `src/components/DownloadFab.tsx` は進捗、端末内の履歴、保存パネルを扱います。
 - `src-tauri/src/downloads.rs`: 保存先、取得、抽出、ファイル書き込み
 - `src-tauri/plugins/external-view/`: 外部ページの DOM 収集と選択 UI

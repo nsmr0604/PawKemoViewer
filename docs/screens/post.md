@@ -115,8 +115,8 @@
 | お気に入り確認中 | `faved === "checking"` | ボタンは「…」で disabled |
 | お気に入り失敗 | `faved === "err"` | 「エラー」表示（`post.favErrorShort`） |
 | 一括保存 候補なし | 本文・添付・外部すべて 0 | メッセージのみ。ネイティブコマンドは呼ばない |
-| 一括保存 実行中 | `downloadState === "running"` | `n/N` + 中止。`download-progress` イベントを購読 |
-| 一括保存 完了 / 中止 / 失敗 | `downloadMessage` | 1 行の結果 + 失敗理由 5 件まで |
+| 一括保存 実行中 | `getDownloadStatus().phase === "running"` | `n/N` + 中止。`downloads/status.ts` の共有状態を表示 |
+| 一括保存 完了 / 中止 / 失敗 | `downloadResult` と `PostDownloadFeedback` | 1 行の結果 + 失敗理由 5 件まで |
 | リンク解決中 | `linkState.kind === "loading"` | `common.loading` |
 | リンク先が見つからない | `linkState.kind === "missing"` | 「元リンクを開く」リンク |
 
@@ -134,7 +134,7 @@
 | ファイル URL | `fileUrl(file, service, postId, proxyReferer)` / `thumbUrl(file)` / `directFileUrl(file)` |
 | 一括保存 | `src/post-download.ts` で候補を抽出し、`src/downloads/controller.ts` の `saveImages` で実行 |
 | 保存進捗の共有 | App が進捗の購読を維持し、投稿詳細と保存パネルが `src/downloads/status.ts` の状態を表示 |
-| 外部ページからの取り込み | `takeExternalPageImages()`（`src/external-page.ts`） |
+| 外部ページからの取り込み | `observeDownloads`（`src/downloads/controller.ts`）が `external-page-images-selected` を購読。旧版の `takeExternalPageImages()` は互換経路 |
 | 本文の無害化 | `sanitizePostContent(post.content, service, postId, proxyReferer)`（`src/post-content.ts`） |
 | コンテキスト保存 | `sessionStorage` キー `pawkemo-current-post-context` |
 
@@ -142,12 +142,14 @@
 
 ## 外部ページから戻ったときの取り込み
 
-`canOpenExternalPage()` が真の環境でだけ動きます。`document` の `visibilitychange` と `window` の `focus`、およびマウント直後に `takeExternalPageImages()` を呼びます。
+現在は `src/downloads/controller.ts` の `observeDownloads` が `external-page-images-selected` を購読し、
+外部ビューを閉じずに保存を開始します。`PostPage` の `visibilitychange` / `focus` と
+`takeExternalPageImages()` は 0.6.2 以前の受け渡しファイルを読む互換経路です。
 
-- 表示状態が `visible` で、`downloadState` が `running` でないときだけ処理します。
-- payload があれば `referer = payload.referer || proxyReferer || originalUrl` を使い、`payload.images` をそのまま一括保存へ渡します。
-- 保存先のクリエイター名・service・creatorId は payload の値を優先し、無ければ現在の投稿の値を使います。
-- `referer` が作れない場合は何もしません（`takeExternalPageImages` は既に読み取り済みなので、その機会は失われます）。
+- イベントの `images` が空、または `referer` / `service` / `creatorId` が欠ける場合は開始しません。
+- payload があれば `referer = payload.referer` を使い、`payload.images` をそのまま一括保存へ渡します。
+- 保存先のクリエイター名・service・creatorId は payload の値を優先し、無ければ `service / id` を表示名にします。
+- `referer` が作れない場合は何もしません。
 
 ## 関連コード
 
@@ -166,7 +168,7 @@
 - `embed` は JSON を `<pre>` に整形表示するだけで、埋め込みプレイヤーとしては描画しません。
 - 一括保存は `referer`（`proxyReferer` または `originalUrl`）が必須です。両方作れない投稿では保存を開始できません。
 - 外部リンクは `canOpenExternalPage()` が偽の環境（ブラウザ実行など）では開きません。`proxyReferer` が無い場合も同様です。
-- 進捗イベントの購読は `downloadState === "running"` の間だけです。画面を離れると数値が止まることがあります（最終結果は共有ストアに残ります）。
+- 進捗は App の `observeDownloads` が購読するため、画面を離れても継続します。
 - お気に入り判定の API が失敗すると `faved = "no"` になり、実際は登録済みでも未登録として表示されます。
 - ライトボックスの前後移動は `allFiles` の範囲内で、`cover` 除外設定を反映した並びです。
 - `post.prev` / `post.next` は API 応答の値をそのまま使います。前後移動は `replace` のため、連続移動後に「戻る」で一覧へ戻ります。
