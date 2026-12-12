@@ -196,22 +196,39 @@ fn check(app: &AppHandle) -> Check<()> {
             let count = evaluate(&main, history_count)?.as_u64();
             Ok((count == Some(previous_count + index as u64 + 1)).then_some(()))
         })?;
-        let file = saved_files(&download_root)?
+        let new_files: Vec<PathBuf> = saved_files(&download_root)?
             .into_iter()
+            .filter(|path| !baseline.contains(path))
+            .collect();
+        println!("DEBUG {name}: new files = {:?}", new_files);
+        let file = new_files
+            .iter()
             .find(|path| {
-                !baseline.contains(path)
-                    && path
-                        .file_name()
-                        .is_some_and(|value| value.to_string_lossy().ends_with(name))
+                path.file_name()
+                    .is_some_and(|value| value.to_string_lossy().ends_with(name))
             })
+            .cloned()
             .ok_or_else(|| format!("Native saved file not found: {name}"))?;
         let hash = Command::new("/usr/bin/shasum")
             .args(["-a", "256"])
-            .arg(file)
+            .arg(&file)
             .output()
             .map_err(|error| error.to_string())?;
+        let hash_text = String::from_utf8_lossy(&hash.stdout).trim().to_string();
+        println!("DEBUG {name}: path={file:?} sha={hash_text} expected={expected}");
+        if let Ok(bytes) = fs::read(&file) {
+            println!(
+                "DEBUG {name}: len={} head={:02x?}",
+                bytes.len(),
+                &bytes[..bytes.len().min(24)]
+            );
+        }
+        println!(
+            "DEBUG {name}: selected={:?}",
+            evaluate(&gallery, "window.__pawkemoSelected")?
+        );
         if !hash.status.success()
-            || String::from_utf8_lossy(&hash.stdout)
+            || hash_text
                 .split_whitespace()
                 .next()
                 != Some(expected)
