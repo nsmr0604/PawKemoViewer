@@ -1,4 +1,5 @@
 ﻿import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { isAbsolute, relative } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
@@ -7,10 +8,26 @@ import { isValidPostContext } from "../src/domain/post-identity.ts"
 import { normalizeFanboxSlug, originalPostReferer } from "../src/domain/post-referer.ts"
 import { accountIdFromSession } from "../src/domain/session-account.ts"
 import { stripSessionFromBackup } from "../src/domain/backup-secrets.ts"
+import { classifyDownload, decodeDownloadHistory, DOWNLOAD_HISTORY_LIMIT } from "../src/domain/download-history.ts"
 import { isSafeHttpUrl } from "../src/safe-url.ts"
 import { isAllowedExternalPageUrl } from "../src/external-page-url.ts"
 
 const context = { service: "fanbox", creatorId: "creator", postId: "post" }
+const portable = JSON.parse(readFileSync(new URL("./fixtures/portable-contracts.json", import.meta.url), "utf8"))
+
+test("download history keeps valid recent results and distinguishes cancellation", () => {
+  for (const { json, expected } of portable.downloadHistory) {
+    assert.deepEqual(decodeDownloadHistory(json), expected, json)
+  }
+  const record = portable.downloadHistory.find(({ expected }) => expected.length).expected[0]
+  assert.equal(DOWNLOAD_HISTORY_LIMIT, portable.historyLimit)
+  const rows = Array.from({ length: portable.historyLimit + 1 }, (_, finishedAt) => ({ ...record, finishedAt }))
+  assert.deepEqual(decodeDownloadHistory(JSON.stringify(rows)), rows.slice(0, portable.historyLimit))
+  for (const { failed, cancelled, expected } of portable.downloadResults) {
+    assert.equal(classifyDownload(failed, cancelled), expected)
+  }
+  assert.equal(classifyDownload(0), "done")
+})
 
 test("external page URLs reject local and private destinations", () => {
   for (const allowed of [
@@ -57,13 +74,9 @@ test("post identity rejects unsupported services and incomplete or ambiguous ide
 })
 
 test("original post referer uses the creator slug for FANBOX and the bare ID for Patreon", () => {
-  assert.equal(originalPostReferer("fanbox", "123", "tateha"), "https://www.fanbox.cc/@tateha/posts/123")
-  assert.equal(originalPostReferer("fanbox", "123", "@Tateha"), "https://www.fanbox.cc/@tateha/posts/123")
-  assert.equal(originalPostReferer("fanbox", "123"), "https://www.fanbox.cc/posts/123")
-  assert.equal(originalPostReferer("fanbox", "123", "www"), "https://www.fanbox.cc/posts/123")
-  assert.equal(originalPostReferer("patreon", "456"), "https://www.patreon.com/posts/456")
-  assert.equal(originalPostReferer("fanbox", "a b"), "https://www.fanbox.cc/posts/a%20b")
-  assert.equal(originalPostReferer("youtube", "789"), undefined)
+  for (const { service, postId, slug, expected } of portable.referers) {
+    assert.equal(originalPostReferer(service, postId, slug), expected ?? undefined)
+  }
 })
 
 test("fanbox slug normalization rejects values that cannot be a subdomain", () => {

@@ -1,0 +1,21 @@
+{
+  "type": "pawkemoviewer-backup",
+  "exportedAt": "2025-01-01T00:00:00Z",
+  "settings": {
+    "theme": "light",
+    "userAgentMode": "desktop",
+    "thumbnailCacheLimit": 250,
+    "noImageMode": false,
+    "ageVerified": false,
+    "timeoutSecs": -1
+  },
+  "follows": [
+    {"service": "fanbox", "id": "43", "name": "Old name"},
+    {"service": "fanbox", "id": " 43 ", "name": " Restored Studio "},
+    {"service": "unknown", "id": "44", "name": "Ignored"}
+  ],
+  "seen": [
+    {"key": "fanbox:43", "lastSeenPostId": "125", "checkedAt": 1735689600000},
+    {"key": "unknown:44", "lastSeenPostId": "126", "checkedAt": 1735689600000}
+  ]
+}

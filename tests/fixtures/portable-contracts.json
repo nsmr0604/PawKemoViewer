@@ -1,0 +1,27 @@
+{
+  "referers": [
+    {"service": "fanbox", "postId": "123", "slug": "tateha", "expected": "https://www.fanbox.cc/@tateha/posts/123"},
+    {"service": "fanbox", "postId": "123", "slug": " @Tateha ", "expected": "https://www.fanbox.cc/@tateha/posts/123"},
+    {"service": "fanbox", "postId": "123", "expected": "https://www.fanbox.cc/posts/123"},
+    {"service": "fanbox", "postId": "123", "slug": "www", "expected": "https://www.fanbox.cc/posts/123"},
+    {"service": "fanbox", "postId": "a b", "slug": "x/y", "expected": "https://www.fanbox.cc/posts/a%20b"},
+    {"service": "patreon", "postId": "456", "slug": "unused", "expected": "https://www.patreon.com/posts/456"},
+    {"service": "patreon", "postId": "日本/%2F!'", "expected": "https://www.patreon.com/posts/%E6%97%A5%E6%9C%AC%2F%252F!'"},
+    {"service": "youtube", "postId": "789", "expected": null}
+  ],
+  "downloadResults": [
+    {"failed": 0, "cancelled": false, "expected": "done"},
+    {"failed": 1, "cancelled": false, "expected": "error"},
+    {"failed": 1, "cancelled": true, "expected": "cancelled"}
+  ],
+  "downloadHistory": [
+    {"json": "invalid JSON", "expected": []},
+    {"json": "{\"finishedAt\":1}", "expected": []},
+    {"json": "[null,{\"finishedAt\":3,\"creator\":\"Studio\",\"source\":\"unknown\",\"result\":\"done\",\"saved\":2,\"failed\":0},{\"finishedAt\":2,\"creator\":\"Studio\",\"source\":\"external\",\"result\":\"cancelled\",\"saved\":1,\"failed\":0,\"extra\":\"keep\"},{\"finishedAt\":7,\"creator\":\"Studio\",\"source\":\"post\",\"result\":\"error\",\"saved\":0,\"failed\":1}]", "expected": [
+      {"finishedAt": 2, "creator": "Studio", "source": "external", "result": "cancelled", "saved": 1, "failed": 0, "extra": "keep"},
+      {"finishedAt": 7, "creator": "Studio", "source": "post", "result": "error", "saved": 0, "failed": 1}
+    ]},
+    {"json": "[{\"finishedAt\":1e999,\"creator\":\"Studio\",\"source\":\"post\",\"result\":\"done\",\"saved\":1,\"failed\":0},{\"finishedAt\":3,\"creator\":\"Studio\",\"source\":\"post\",\"result\":\"done\",\"saved\":true,\"failed\":0},{\"finishedAt\":1,\"creator\":\"Studio\",\"source\":\"post\",\"result\":\"done\",\"saved\":9007199254740992,\"failed\":0}]", "expected": []}
+  ],
+  "historyLimit": 100
+}

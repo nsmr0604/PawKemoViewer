@@ -9,7 +9,7 @@ on:
         type: boolean
         default: false
       installed_smoke:
-        description: "macOS のインストールと起動を検証 (デバッグ・成果物のみ)"
+        description: "macOS のインストール、起動、外部ビューを検証 (デバッグ・成果物のみ)"
         type: boolean
         default: false
       artifact_only:
@@ -70,6 +70,8 @@ jobs:
         run: |
           if [[ "$BUILD_MODE" == release ]]; then
             npx tauri build
+          elif [[ "${{ inputs.installed_smoke }}" == true ]]; then
+            npx tauri build --features debug-diag,macos-installed-smoke
           else
             npx tauri build --features debug-diag
           fi
@@ -121,6 +123,7 @@ jobs:
           ditto "$mount/PawKemoViewer.app" "$app"
           exe=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")
           python tests/desktop_installed_smoke.py "$app/Contents/MacOS/$exe"
+          "$app/Contents/MacOS/$exe" --native-external-smoke
 
   publish:
     needs: build

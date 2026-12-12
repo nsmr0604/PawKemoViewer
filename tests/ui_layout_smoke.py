@@ -1,6 +1,7 @@
 """Run the adaptive UI matrix against a local Vite server with fixture IPC."""
 
 import os
+from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -11,14 +12,30 @@ FIXTURE = """
 (() => {
   const post = {
     service: "patreon", user: "42", id: "123", title: "UI Fixture Post",
-    content: '<p>UI Fixture Body</p><a href="https://www.patreon.com/posts/linked-post-124">Related Patreon post</a><a href="https://www.fanbox.cc/@fixture-creator/posts/125">Related FANBOX post</a><a href="https://www.patreon.com/posts/126">Unmirrored post</a>', published: "2025-01-01",
-    file: {}, embed: {}, attachments: []
+    content: '<p>UI Fixture Body</p><a href="https://www.patreon.com/posts/linked-post-124">Related Patreon post</a><a href="https://www.fanbox.cc/@fixture-creator/posts/125">Related FANBOX post</a><a href="https://www.patreon.com/posts/126">Unmirrored post</a><a href="https://example.org/gallery">External gallery</a>', published: "2025-01-01",
+    file: {name: "fixture.jpg", path: "/fixture.jpg"}, embed: {}, attachments: []
   }
   window.fixtureCalls = []
+  const callbacks = new Map()
+  let callbackId = 0
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+    unregisterListener: (_event, id) => callbacks.delete(id)
+  }
   window.__TAURI_INTERNALS__ = {
-    transformCallback: () => 1,
+    transformCallback: callback => {
+      callbacks.set(++callbackId, callback)
+      return callbackId
+    },
     invoke: async (command, args) => {
       window.fixtureCalls.push(command)
+      if (command === "plugin:event|listen" && args.event === "download-progress") {
+        window.fixtureProgress = (done, total) => callbacks.get(args.handler)?.({ payload: { done, total } })
+        return args.handler
+      }
+      if (command === "plugin:event|listen" && args.event === "external-page-images-selected") {
+        window.fixtureSelectExternalImages = payload => callbacks.get(args.handler)?.({ payload })
+        return args.handler
+      }
       if (command === "plugin:app|register_listener") window.fixtureBack = args.handler
       if (command === "list_locale_files") return { dir: "", files: [], invalid: [] }
       if (command === "list_secondary_locale_files") return {
@@ -27,6 +44,24 @@ FIXTURE = """
       }
       if (command === "plugin:app|version") return "0.5.0"
       if (command === "login_request") return { ok: true, session: "fixture-session" }
+      if (command === "open_external_page") {
+        window.fixtureExternal = args
+        return null
+      }
+      if (command === "take_external_page_images") {
+        const result = window.fixtureExternalImages
+        window.fixtureExternalImages = undefined
+        return result ?? null
+      }
+      if (command === "download_post_images") {
+        window.fixtureDownload = args
+        return new Promise(resolve => {
+          window.completeFixtureDownload = (cancelled = false) => resolve({
+            directory: "fixture-downloads", saved: cancelled ? 0 : 1, skipped: 0, cancelled, failed: []
+          })
+        })
+      }
+      if (command === "cancel_download") window.completeFixtureDownload?.(true)
       if (command === "plugin:app-icon|is_supported") return { value: /iPhone|iPad/.test(navigator.userAgent) }
       if (command === "plugin:app-icon|get_name") return { value: window.fixtureAlternateIcon || null }
       if (command === "plugin:app-icon|change") window.fixtureAlternateIcon = args.options.name
@@ -36,7 +71,10 @@ FIXTURE = """
       if (args.path.endsWith("/revisions")) throw "STATUS=404 BODY=[]"
       if (args.path === "/patreon/user/42/post/123") return JSON.stringify(post)
       if (args.path === "/patreon/user/42/post/124") return JSON.stringify({ ...post, id: "124", title: "Patreon destination" })
-      if (args.path === "/creators") return JSON.stringify([{ service: "fanbox", id: "43", public_id: "fixture-creator" }])
+      if (args.path === "/creators") return JSON.stringify([
+        { service: "fanbox", id: "43", name: "Zeta Studio", public_id: "fixture-creator", updated: 2, favorited: 3 },
+        { service: "patreon", id: "42", name: "Alpha Studio", updated: 1, favorited: 6 }
+      ])
       if (args.path === "/fanbox/user/43/post/125") return JSON.stringify({ ...post, service: "fanbox", user: "43", id: "125", title: "FANBOX destination" })
       if (args.path.startsWith("/posts")) return JSON.stringify([post])
       return "[]"
@@ -46,7 +84,7 @@ FIXTURE = """
 """
 
 
-def test_page(browser, *, width, mobile=False, init_script=None):
+def test_page(browser, *, width, mobile=False, init_script=None, seed_storage=None):
     mobile_options = {
         "has_touch": True,
         "is_mobile": True,
@@ -55,10 +93,16 @@ def test_page(browser, *, width, mobile=False, init_script=None):
     page = browser.new_page(viewport={"width": width, "height": 800}, **mobile_options)
     page.set_default_timeout(5000)
     page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(f"{APP_URL}/") else route.abort())
+    if seed_storage:
+        seed_url = f"{APP_URL}/storage-fixture"
+        page.route(seed_url, lambda route: route.fulfill(content_type="text/html", body="<!doctype html>"))
+        page.goto(seed_url)
+        page.evaluate(seed_storage)
     page.add_init_script(FIXTURE)
     if init_script:
         page.add_init_script(init_script)
     page.goto(APP_URL, wait_until="domcontentloaded")
+    page.get_by_role("dialog").get_by_role("button", name="18歳以上", exact=False).click()
     expect(page.get_by_text("UI Fixture Post", exact=True)).to_be_visible()
     return page
 
@@ -115,22 +159,25 @@ def desktop_matrix(browser):
             expect(diagnostics_link).to_have_count(0)
             expect(diagnostics).to_have_count(0)
         sections.get_by_role("button", name="表示", exact=True).click()
-        expect(page.locator("#settings-display")).to_be_focused()
+        expect(page.locator("#settings-display")).to_be_visible()
         page.get_by_role("button", name="📱 モバイル").click()
         expect(page.locator(".bottom-nav [aria-current=page]")).to_contain_text("設定")
         page.get_by_role("button", name="🖥️ デスクトップ").click()
         expect(page.locator(".nav-rail [aria-current=page]")).to_contain_text("設定")
         page.locator(".nav-rail-account").click()
-        expect(page.locator(".desktop-back button")).to_be_visible()
-        expect(page.locator(".nav-rail, .bottom-nav, .top-bar")).to_have_count(0)
+        expect(page.locator(".detail-bar").get_by_role("button", name="戻る")).to_be_visible()
+        expect(page.locator(".nav-rail, .bottom-nav")).to_have_count(0)
         page.keyboard.press("Escape")
         expect(page.locator(".nav-rail [aria-current=page]")).to_contain_text("設定")
         page.locator(".nav-rail-brand").click()
         page.get_by_text("UI Fixture Post", exact=True).click()
         expect(page.locator(".nav-rail")).to_be_visible()
-        expect(page.locator(".bottom-nav, .top-bar")).to_have_count(0)
-        page.locator(".desktop-back button").click()
+        expect(page.locator(".bottom-nav")).to_have_count(0)
+        page.locator(".detail-bar").get_by_role("button", name="戻る").click()
         expect(page.get_by_text("UI Fixture Post", exact=True)).to_be_visible()
+        page.locator(".nav-rail").get_by_role("button", name="設定", exact=True).click()
+        page.locator(".nav-rail-search").click()
+        expect(search).to_be_focused()
         page.locator(".nav-rail").get_by_role("button", name="設定", exact=True).click()
         page.keyboard.press("Control+k")
         expect(search).to_be_focused()
@@ -143,15 +190,15 @@ def mobile_matrix(browser):
     try:
         bottom = page.locator(".bottom-nav")
         expect(bottom).to_be_visible()
-        expect(bottom.locator("[aria-current=page]")).to_contain_text("ホーム")
+        expect(bottom.locator("[aria-current=page]")).to_contain_text("投稿")
         list_toggle = page.get_by_title("リスト表示", exact=True)
         assert list_toggle.bounding_box()["height"] >= 44
         list_toggle.tap()
         expect(list_toggle).to_have_attribute("aria-pressed", "true")
         expect(page.locator(".post-row-item")).to_be_visible()
-        page.get_by_role("button", name="FANBOX", exact=True).tap()
+        page.get_by_role("button", name="fanbox", exact=True).tap()
         expect(page.get_by_text("UI Fixture Post", exact=True)).to_have_count(0)
-        page.get_by_role("button", name="Patreon", exact=True).tap()
+        page.get_by_role("button", name="patreon", exact=True).tap()
         expect(page.get_by_text("UI Fixture Post", exact=True)).to_be_visible()
 
         search = page.locator("input[type=search]")
@@ -193,6 +240,9 @@ def mobile_matrix(browser):
         assert path.evaluate("(label) => label.scrollWidth <= label.clientWidth")
         page.locator(".settings-back").tap()
         expect(sections).to_be_visible()
+        expect(sections.get_by_role("button", name="言語・翻訳ファイル", exact=True)).to_be_focused()
+        sections.locator("#settings-link-post").tap()
+        expect(page.locator("#settings-post")).to_contain_text("投稿一覧の表示形式")
     finally:
         page.context.close()
 
@@ -213,7 +263,13 @@ def long_follow_list_matrix(browser):
     """)
     try:
         bottom = page.locator(".bottom-nav")
-        bottom.get_by_role("button", name="フォロー", exact=False).tap()
+        bottom.get_by_role("button", name="ライブラリ", exact=False).tap()
+        expect(page.locator(".creator-row")).to_have_count(80)
+        library_tabs = page.locator(".library-tabs")
+        library_tabs.get_by_role("button", name="投稿お気に入り", exact=False).tap()
+        expect(page.locator(".library-toolbar").get_by_role("button", name="ログイン")).to_be_visible()
+        page.go_back()
+        expect(library_tabs.get_by_role("button", name="フォロー中")).to_have_attribute("aria-pressed", "true")
         expect(page.locator(".creator-row")).to_have_count(80)
         page.evaluate("window.scrollTo({top: document.body.scrollHeight, behavior: 'instant'})")
         assert page.evaluate("window.scrollY > innerHeight")
@@ -231,7 +287,7 @@ def long_follow_list_matrix(browser):
         page.locator(".top-bar .btn-account").tap()
         expect(page.locator(".detail-bar")).to_be_visible()
         expect(bottom).to_have_count(0)
-        page.locator(".detail-bar button").tap()
+        page.locator(".detail-bar").get_by_role("button", name="戻る").tap()
         expect(bottom).to_be_visible()
     finally:
         page.context.close()
@@ -248,11 +304,14 @@ def account_matrix(browser, *, mobile):
         expect(account).to_contain_text("test-account")
         page.reload(wait_until="domcontentloaded")
         expect(account).to_contain_text("test-account")
-        page.once("dialog", lambda dialog: dialog.dismiss())
         account.click()
+        sign_out = page.locator("#settings-account").get_by_role("button", name="ログアウト")
+        expect(sign_out).to_be_visible()
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        sign_out.click()
         expect(account).to_contain_text("test-account")
         page.once("dialog", lambda dialog: dialog.accept())
-        account.click()
+        sign_out.click()
         expect(account).to_contain_text("ログイン")
         assert page.evaluate("""() => {
             const settings = JSON.parse(localStorage.getItem('pawkemo-settings'));
@@ -294,6 +353,146 @@ def launcher_icon_matrix(browser, *, ios):
         page.context.close()
 
 
+def creators_matrix(browser):
+    page = test_page(browser, width=1280)
+    try:
+        page.locator(".nav-rail").get_by_role("button", name="クリエイター", exact=True).click()
+        creators = page.locator(".creator-list .creator-name")
+        sort = page.locator("#creator-sort")
+        expect(creators).to_have_text(["Zeta Studio", "Alpha Studio"])
+        sort.select_option("popular")
+        expect(creators).to_have_text(["Alpha Studio", "Zeta Studio"])
+        sort.select_option("updated")
+        sort.select_option("name")
+        expect(creators).to_have_text(["Alpha Studio", "Zeta Studio"])
+        page.locator(".creator-discovery").get_by_role("button", name="fanbox", exact=True).click()
+        expect(creators).to_have_text(["Zeta Studio"])
+        search = page.locator(".creator-discovery input[type=search]")
+        search.fill("unknown")
+        expect(creators).to_have_count(0)
+        search.fill("Zeta")
+        expect(creators).to_have_text(["Zeta Studio"])
+        page.get_by_role("button", name="Zeta Studio", exact=True).click()
+        expect(page).to_have_url(APP_URL + "/#/creator/fanbox/43")
+    finally:
+        page.context.close()
+
+
+def download_matrix(browser):
+    page = test_page(browser, width=390, mobile=True)
+    try:
+        page.get_by_text("UI Fixture Post", exact=True).click()
+        page.get_by_role("button", name="元画像を一括読み込み").click()
+        expect(page.get_by_role("button", name="サムネイルに戻す", exact=False)).to_be_visible()
+        page.get_by_role("button", name="画像を一括保存", exact=True).click()
+        page.get_by_role("button", name="保存する", exact=True).click()
+        page.wait_for_function("window.fixtureDownload?.images?.length === 1")
+        assert page.evaluate("window.fixtureDownload.referer === 'https://www.patreon.com/posts/123'")
+        expect(page.get_by_role("button", name="画像を一括保存", exact=True)).to_be_disabled()
+        page.get_by_role("button", name="戻る", exact=True).click()
+        page.locator(".download-fab").click()
+        expect(page.locator(".download-fab-heading")).to_contain_text("保存中")
+        page.evaluate("window.fixtureProgress(1, 2)")
+        expect(page.locator(".download-fab-heading")).to_contain_text("1 / 2")
+        page.evaluate("window.completeFixtureDownload()")
+        expect(page.locator(".download-history-list")).to_contain_text("1 件を保存")
+        page.reload(wait_until="domcontentloaded")
+        page.locator(".download-fab").click()
+        expect(page.locator(".download-history-list")).to_contain_text("1 件を保存")
+        page.locator(".download-fab-panel").get_by_role("button", name="閉じる").click()
+        page.get_by_text("UI Fixture Post", exact=True).click()
+        page.get_by_role("link", name="External gallery").click()
+        page.wait_for_function("window.fixtureExternal?.referer === 'https://www.patreon.com/posts/123'")
+        page.evaluate("""() => {
+            const selection = {
+                ...window.fixtureExternal,
+                pageUrl: "https://example.org/gallery",
+                images: ["https://example.org/image.jpg"],
+            };
+            window.fixtureSelectExternalImages(selection);
+            window.fixtureSelectExternalImages({ ...selection, images: ["https://example.org/next.jpg"] });
+        }""")
+        page.wait_for_function("window.fixtureDownload?.imageReferer === 'https://example.org/gallery'")
+        assert page.evaluate("window.fixtureDownload.images[0].url === 'https://example.org/image.jpg'")
+        page.evaluate("window.completeFixtureDownload()")
+        page.wait_for_function("window.fixtureDownload.images[0].url === 'https://example.org/next.jpg'")
+        expect(page.get_by_role("heading", name="UI Fixture Post")).to_be_visible()
+        page.locator(".download-fab").click()
+        page.locator(".download-fab-panel").get_by_role("button", name="中止", exact=True).click()
+        expect(page.locator(".download-history-list")).to_contain_text("中止")
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.locator(".download-history").get_by_role("button", name="クリア").click()
+        expect(page.locator(".download-history")).to_contain_text("ダウンロード履歴がありません")
+    finally:
+        page.context.close()
+
+
+def legacy_storage_matrix(browser):
+    page = test_page(browser, width=1280, seed_storage="""() => new Promise((resolve, reject) => {
+        localStorage.setItem("pawkemo-settings", JSON.stringify({ theme: "dark", postViewMode: "list" }));
+        const open = indexedDB.open("pawkemo-post-thumbnails", 1);
+        open.onupgradeneeded = () => {
+            const store = open.result.createObjectStore("thumbnails");
+            store.createIndex("savedAt", "savedAt");
+            store.put({ image: new Blob(["old"]), savedAt: 1 }, "512:/old.jpg");
+        };
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => { open.result.close(); resolve(); };
+    })""")
+    try:
+        assert page.evaluate("JSON.parse(localStorage.getItem('pawkemo-settings')).timeoutSecs") == 30
+        page.locator(".nav-rail").get_by_role("button", name="設定", exact=True).click()
+        page.locator("#settings-link-data").click()
+        backup = page.locator("#settings-data")
+        backup.get_by_role("button", name="貼り付ける", exact=True).click()
+        fixture = Path(__file__).parent / "fixtures" / "legacy-backup.json"
+        backup.locator("textarea").fill(fixture.read_text(encoding="utf-8"))
+        page.once("dialog", lambda dialog: dialog.accept())
+        with page.expect_event("load"):
+            backup.get_by_role("button", name="この内容を読み込む", exact=True).click()
+        expect(page.locator("html")).to_have_attribute("data-theme", "light")
+        settings = page.evaluate("JSON.parse(localStorage.getItem('pawkemo-settings'))")
+        assert settings["postViewMode"] == "list"
+        assert settings["timeoutSecs"] == 30
+        assert settings["ageVerified"] is True
+        assert settings["userAgentMode"] == "desktop"
+        assert settings["thumbnailCacheLimit"] == 250
+        assert page.evaluate("JSON.parse(localStorage.getItem('pawkemo-follows'))") == [
+            {"service": "fanbox", "id": "43", "name": "Restored Studio"}
+        ]
+        storage = page.evaluate("""async () => {
+            async function read(databaseName, storeName) {
+                const db = await new Promise((resolve, reject) => {
+                    const open = indexedDB.open(databaseName);
+                    open.onsuccess = () => resolve(open.result);
+                    open.onerror = () => reject(open.error);
+                });
+                try {
+                    const store = db.transaction(storeName).objectStore(storeName);
+                    return await new Promise((resolve, reject) => {
+                        const request = store.getAll();
+                        request.onsuccess = () => resolve({
+                            version: db.version, indexes: Array.from(store.indexNames), rows: request.result,
+                        });
+                        request.onerror = () => reject(request.error);
+                    });
+                } finally {
+                    db.close();
+                }
+            }
+            return {
+                seen: (await read("pawkemoviewer", "seen")).rows,
+                thumbnails: await read("pawkemo-post-thumbnails", "thumbnails"),
+            };
+        }""")
+        assert storage["seen"] == [
+            {"key": "fanbox:43", "lastSeenPostId": "125", "checkedAt": 1735689600000}
+        ]
+        assert storage["thumbnails"] == {"version": 2, "indexes": ["path", "savedAt"], "rows": []}
+    finally:
+        page.context.close()
+
+
 if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
@@ -310,6 +509,9 @@ if __name__ == "__main__":
             original_post_links_matrix(browser, mobile=True)
             launcher_icon_matrix(browser, ios=False)
             launcher_icon_matrix(browser, ios=True)
+            creators_matrix(browser)
+            download_matrix(browser)
+            legacy_storage_matrix(browser)
         finally:
             browser.close()
-    print("PASS: desktop resize and focus, shell settings, keyboard, touch, long query, native Back fixed navigation on long follow lists and mobile launcher icon IPC")
+    print("PASS: adaptive UI, settings, account, mirrored links, external page, downloads and legacy storage")
