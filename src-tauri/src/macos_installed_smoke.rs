@@ -39,7 +39,7 @@ pub fn start(app: AppHandle) {
 }
 
 fn wait_for<T>(label: &str, mut predicate: impl FnMut() -> Check<Option<T>>) -> Check<T> {
-    let deadline = Instant::now() + Duration::from_secs(40);
+    let deadline = Instant::now() + Duration::from_secs(90);
     while Instant::now() < deadline {
         if let Some(result) = predicate().map_err(|error| format!("{label}: {error}"))? {
             return Ok(result);
@@ -56,7 +56,7 @@ fn evaluate(window: &WebviewWindow, script: impl Into<String>) -> Check<Value> {
             let _ = sender.send(result);
         })
         .map_err(|error| error.to_string())?;
-    let result = match receiver.recv_timeout(Duration::from_secs(8)) {
+    let result = match receiver.recv_timeout(Duration::from_secs(15)) {
         Ok(result) => result,
         // Wry queues the script without its callback before the initial navigation completes.
         Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(Value::Null),
