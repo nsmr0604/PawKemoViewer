@@ -14,7 +14,7 @@
       }
     },
     "address": "https://www.nsmr0604.geek.jp/PawKemoViewer/repo",
-    "timestamp": 1795991403000,
+    "timestamp": 1798572436000,
     "categories": {
       "Multimedia": {
         "name": {
@@ -48,12 +48,12 @@
         "preferredSigner": "69c90f77aa28ea7cfc6232be27ce1fefcd064deac454e573dc999afce8af6a79"
       },
       "versions": {
-        "474c1486196945a106a8454dd370fabf80b0bae2a2ee6690338f72c8638c81e3": {
+        "9553b248a3c169f32309b8ace99c5b308724d91100d68be8716476e63c86a15f": {
           "added": 1795731142000,
           "file": {
             "name": "/PawKemoViewer.apk",
-            "sha256": "474c1486196945a106a8454dd370fabf80b0bae2a2ee6690338f72c8638c81e3",
-            "size": 80703178
+            "sha256": "9553b248a3c169f32309b8ace99c5b308724d91100d68be8716476e63c86a15f",
+            "size": 80989898
           },
           "manifest": {
             "nativecode": [
@@ -62,8 +62,8 @@
               "x86",
               "x86_64"
             ],
-            "versionName": "0.6.2",
-            "versionCode": 6002,
+            "versionName": "0.7.0",
+            "versionCode": 7000,
             "usesSdk": {
               "minSdkVersion": 24,
               "targetSdkVersion": 37
