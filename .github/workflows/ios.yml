@@ -32,7 +32,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 35
 
     env:
@@ -42,13 +42,14 @@ jobs:
       VITE_DEBUG_DIAG: ${{ inputs.release == true && '0' || '1' }}
       # デバッグビルドの表記用ビルド番号 (バージョン番号は変えない)。リリースは 'release'
       VITE_BUILD_REV: ${{ inputs.release == true && 'release' || github.run_number }}
-      VITE_BUILD_COMMIT: ${{ github.sha }}
+      VITE_BUILD_COMMIT: "92d95e08d82ab3af336f6c1c9e18c39ccb470078"
 
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           # リリースノート / サマリに直近のコミットメッセージを表示するため履歴を取得
+          ref: "92d95e08d82ab3af336f6c1c9e18c39ccb470078"
           fetch-depth: 0
           persist-credentials: false
 
@@ -273,26 +274,3 @@ jobs:
         if: inputs.simulator_smoke && !cancelled() && steps.simulator_build.outcome == 'success'
         timeout-minutes: 10
         run: bash scripts/ci/ios-simulator-smoke.sh iPad
-
-  publish:
-    needs: build
-    if: inputs.artifact_only != true && inputs.locale_test != true && inputs.simulator_smoke != true && (inputs.release != true || github.ref == 'refs/heads/main')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
-        with:
-          name: pawchive-ios
-          path: artifacts
-
-      - name: GitHub Releases に公開
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUILD_MODE: ${{ inputs.release == true && 'release' || 'debug' }}
-        run: bash scripts/ci/publish-build.sh ios "$BUILD_MODE" artifacts
